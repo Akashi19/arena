@@ -60,7 +60,7 @@ export default async function PayoutsPage() {
                 <td className={`py-2.5 text-right font-semibold tabular-nums ${b.payable < 0 ? 'text-danger' : ''}`}>
                   {formatAmount(b.payable, b.currency)}
                   <span className="block text-xs font-normal text-muted">
-                    {plural(b.eligible.payments)} · {formatAmount(b.eligible.gross, b.currency)} − {formatAmount(b.eligible.fee, b.currency)} comisión
+                    {plural(b.eligible.payments)} · {formatAmount(b.eligible.gross, b.currency)} − {formatAmount(b.eligible.fee, b.currency)} comisión − {formatAmount(b.eligible.transferFee, b.currency)} transferencia
                   </span>
                 </td>
                 <td className="px-4 py-2.5 text-right">

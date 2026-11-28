@@ -37,10 +37,14 @@ export function marketplaceConfig() {
  */
 export function centralConfig() {
   const b = billingConfig();
+  const rawFee = process.env.CENTRAL_TRANSFER_FEE_PERCENT;
+  const transferFeePercent = Number(rawFee === undefined || rawFee === '' ? 3 : rawFee);
   return {
     token: b.mercadoPagoToken,
     enabled: !!(b.mercadoPagoToken && webhookSecrets().length),
     sandbox: b.sandbox,
+    /** Comisión adicional por transferir al organizador (se suma a la del plan); CENTRAL_TRANSFER_FEE_PERCENT, 3 % por defecto */
+    transferFeePercent: Number.isFinite(transferFeePercent) ? Math.min(Math.max(transferFeePercent, 0), 20) : 3,
   };
 }
 

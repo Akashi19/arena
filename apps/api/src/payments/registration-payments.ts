@@ -132,6 +132,7 @@ const paymentSelect = {
   currency: true,
   feePercent: true,
   platformFee: true,
+  transferFee: true,
   checkoutUrl: true,
   expiresAt: true,
   paidAt: true,
@@ -163,9 +164,9 @@ interface BalanceRow {
   organizerId: string;
   currency: string;
   /** Pagos de partidas terminadas, listos para liquidar */
-  eligible: { payments: number; gross: number; fee: number; net: number };
+  eligible: { payments: number; gross: number; fee: number; transferFee: number; net: number };
   /** Pagos de partidas que aún no terminan (retenidos por si hay reembolsos) */
-  held: { payments: number; gross: number; fee: number; net: number };
+  held: { payments: number; gross: number; fee: number; transferFee: number; net: number };
   /** Reembolsos de pagos ya liquidados, a descontar */
   deductions: number;
   /** Lo que corresponde transferir ahora */
@@ -273,6 +274,7 @@ export class RegistrationPaymentsService implements OnModuleInit, OnModuleDestro
       canCollect: !!collector,
       collectionMode: collector?.mode ?? null,
       providers: { mercadopago: c.enabled, sandbox: c.sandbox, central: !!this.centralProvider() },
+      transferFeePercent: centralConfig().transferFeePercent,
       feePercent: Number(plan.registrationFeePercent),
       plan: plan.name,
       holdMinutes: c.holdMinutes,
@@ -503,6 +505,8 @@ export class RegistrationPaymentsService implements OnModuleInit, OnModuleDestro
     const amount = Number(t.entryFee);
     const feePercent = Number(plan.registrationFeePercent);
     const fee = platformFee(amount, feePercent);
+    // Cobro centralizado: comisión adicional por transferir al organizador
+    const transferFee = collector.mode === 'PLATFORM' ? platformFee(amount, centralConfig().transferFeePercent) : 0;
     const now = new Date();
     const expiresAt = new Date(now.getTime() + c.holdMinutes * 60_000);
     const who = target.teamId ? { teamId: target.teamId } : { playerId: target.playerId };
@@ -554,6 +558,7 @@ export class RegistrationPaymentsService implements OnModuleInit, OnModuleDestro
             currency: t.currency,
             feePercent,
             platformFee: fee,
+            transferFee,
             idempotencyKey: randomUUID(),
             expiresAt,
           },
@@ -591,7 +596,7 @@ export class RegistrationPaymentsService implements OnModuleInit, OnModuleDestro
         action: 'REGISTRATION_PAYMENT_STARTED',
         entityType: 'RegistrationPayment',
         entityId: payment.id,
-        after: { registrationId: registration.id, amount, currency: t.currency, platformFee: fee, provider: collector.provider, collectionMode: collector.mode },
+        after: { registrationId: registration.id, amount, currency: t.currency, platformFee: fee, transferFee, provider: collector.provider, collectionMode: collector.mode },
       });
       this.realtime.emitToTournament(t.id, 'registration:changed', { tournamentId: t.id });
       return { ...registration, payment: { id: saved.id, checkoutUrl: saved.checkoutUrl, expiresAt: saved.expiresAt } };
@@ -799,6 +804,7 @@ export class RegistrationPaymentsService implements OnModuleInit, OnModuleDestro
       ...p,
       amount: Number(p.amount),
       platformFee: Number(p.platformFee),
+      transferFee: Number(p.transferFee),
       feePercent: Number(p.feePercent),
       // El enlace de pago solo lo ve quien paga y solo mientras está pendiente
       checkoutUrl: p.status === 'PENDING' && p.payerId === viewerId ? p.checkoutUrl : null,
@@ -901,11 +907,11 @@ export class RegistrationPaymentsService implements OnModuleInit, OnModuleDestro
     const [open, recoveries] = await Promise.all([
       this.prisma.registrationPayment.findMany({
         where: { ...scope, status: 'SUCCEEDED', payoutId: null },
-        select: { organizerId: true, currency: true, amount: true, platformFee: true, tournament: { select: { status: true } } },
+        select: { organizerId: true, currency: true, amount: true, platformFee: true, transferFee: true, tournament: { select: { status: true } } },
       }),
       this.prisma.registrationPayment.findMany({
         where: { ...scope, status: 'REFUNDED', payoutId: { not: null }, recoveredInPayoutId: null },
-        select: { organizerId: true, currency: true, amount: true, platformFee: true },
+        select: { organizerId: true, currency: true, amount: true, platformFee: true, transferFee: true },
       }),
     ]);
     const rows = new Map<string, BalanceRow>();
@@ -913,7 +919,7 @@ export class RegistrationPaymentsService implements OnModuleInit, OnModuleDestro
       const key = `${o}:${cur}`;
       let r = rows.get(key);
       if (!r) {
-        const empty = () => ({ payments: 0, gross: 0, fee: 0, net: 0 });
+        const empty = () => ({ payments: 0, gross: 0, fee: 0, transferFee: 0, net: 0 });
         r = { organizerId: o, currency: cur, eligible: empty(), held: empty(), deductions: 0, payable: 0 };
         rows.set(key, r);
       }
@@ -924,18 +930,28 @@ export class RegistrationPaymentsService implements OnModuleInit, OnModuleDestro
       bucket.payments++;
       bucket.gross = money(bucket.gross + Number(p.amount));
       bucket.fee = money(bucket.fee + Number(p.platformFee));
-      bucket.net = money(bucket.gross - bucket.fee);
+      bucket.transferFee = money(bucket.transferFee + Number(p.transferFee));
+      bucket.net = money(bucket.gross - bucket.fee - bucket.transferFee);
     }
     for (const p of recoveries) {
       const r = row(p.organizerId, p.currency);
-      r.deductions = money(r.deductions + Number(p.amount) - Number(p.platformFee));
+      r.deductions = money(r.deductions + Number(p.amount) - Number(p.platformFee) - Number(p.transferFee));
     }
     for (const r of rows.values()) r.payable = money(r.eligible.net - r.deductions);
     return [...rows.values()];
   }
 
-  private presentPayout(p: { gross: Prisma.Decimal; fee: Prisma.Decimal; deductions: Prisma.Decimal; amount: Prisma.Decimal } & Record<string, unknown>) {
-    return { ...p, gross: Number(p.gross), fee: Number(p.fee), deductions: Number(p.deductions), amount: Number(p.amount) };
+  private presentPayout(
+    p: { gross: Prisma.Decimal; fee: Prisma.Decimal; transferFee: Prisma.Decimal; deductions: Prisma.Decimal; amount: Prisma.Decimal } & Record<string, unknown>,
+  ) {
+    return {
+      ...p,
+      gross: Number(p.gross),
+      fee: Number(p.fee),
+      transferFee: Number(p.transferFee),
+      deductions: Number(p.deductions),
+      amount: Number(p.amount),
+    };
   }
 
   /** Vista del organizador: saldo pendiente por moneda e historial de transferencias recibidas. */
@@ -947,7 +963,7 @@ export class RegistrationPaymentsService implements OnModuleInit, OnModuleDestro
         where: { organizerId: organizer.id },
         orderBy: { paidAt: 'desc' },
         take: 50,
-        select: { id: true, currency: true, gross: true, fee: true, deductions: true, amount: true, reference: true, note: true, paidAt: true, _count: { select: { payments: true } } },
+        select: { id: true, currency: true, gross: true, fee: true, transferFee: true, deductions: true, amount: true, reference: true, note: true, paidAt: true, _count: { select: { payments: true } } },
       }),
     ]);
     return { balances, payouts: payouts.map((p) => this.presentPayout(p)) };
@@ -970,6 +986,7 @@ export class RegistrationPaymentsService implements OnModuleInit, OnModuleDestro
           currency: true,
           gross: true,
           fee: true,
+          transferFee: true,
           deductions: true,
           amount: true,
           reference: true,
@@ -1020,20 +1037,21 @@ export class RegistrationPaymentsService implements OnModuleInit, OnModuleDestro
         const [eligible, recoveries] = await Promise.all([
           tx.registrationPayment.findMany({
             where: { ...base, status: 'SUCCEEDED', payoutId: null, tournament: { status: 'FINISHED' } },
-            select: { id: true, amount: true, platformFee: true },
+            select: { id: true, amount: true, platformFee: true, transferFee: true },
           }),
           tx.registrationPayment.findMany({
             where: { ...base, status: 'REFUNDED', payoutId: { not: null }, recoveredInPayoutId: null },
-            select: { id: true, amount: true, platformFee: true },
+            select: { id: true, amount: true, platformFee: true, transferFee: true },
           }),
         ]);
         const gross = money(eligible.reduce((a, p) => a + Number(p.amount), 0));
         const fee = money(eligible.reduce((a, p) => a + Number(p.platformFee), 0));
-        const deductions = money(recoveries.reduce((a, p) => a + Number(p.amount) - Number(p.platformFee), 0));
-        const amount = money(gross - fee - deductions);
+        const transferFee = money(eligible.reduce((a, p) => a + Number(p.transferFee), 0));
+        const deductions = money(recoveries.reduce((a, p) => a + Number(p.amount) - Number(p.platformFee) - Number(p.transferFee), 0));
+        const amount = money(gross - fee - transferFee - deductions);
         if (!eligible.length || amount <= 0) throw new BadRequestException('No hay saldo para liquidar en esa moneda');
         const created = await tx.organizerPayout.create({
-          data: { organizerId: dto.organizerId, currency: dto.currency, gross, fee, deductions, amount, reference: dto.reference, note: dto.note, paidById: user.id },
+          data: { organizerId: dto.organizerId, currency: dto.currency, gross, fee, transferFee, deductions, amount, reference: dto.reference, note: dto.note, paidById: user.id },
         });
         await tx.registrationPayment.updateMany({ where: { id: { in: eligible.map((p) => p.id) } }, data: { payoutId: created.id } });
         if (recoveries.length) {

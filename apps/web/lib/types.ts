@@ -1033,6 +1033,8 @@ export interface PaymentAccountInfo {
   /** Quién cobra hoy: la cuenta del organizador o Arena (cobro centralizado) */
   collectionMode: 'ORGANIZER_ACCOUNT' | 'PLATFORM' | null;
   providers: { mercadopago: boolean; sandbox: boolean; central: boolean };
+  /** Comisión adicional por transferir al organizador que cobra a través de Arena */
+  transferFeePercent: number;
   feePercent: number;
   plan: string;
   holdMinutes: number;
@@ -1058,6 +1060,7 @@ export interface RegistrationPaymentView {
   sandbox?: boolean;
   collectionMode: 'ORGANIZER_ACCOUNT' | 'PLATFORM';
   payoutId: string | null;
+  transferFee: number;
   tournament: { id: string; name: string; slug: string; status: TournamentStatus };
   registration: { id: string; status: RegistrationStatus };
   payer: { username: string };
@@ -1079,6 +1082,7 @@ export interface PayoutBucket {
   payments: number;
   gross: number;
   fee: number;
+  transferFee: number;
   net: number;
 }
 
@@ -1096,6 +1100,7 @@ export interface OrganizerPayout {
   currency: string;
   gross: number;
   fee: number;
+  transferFee: number;
   deductions: number;
   amount: number;
   reference: string;

@@ -53,7 +53,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
           {info.collectionMode === 'ORGANIZER_ACCOUNT'
             ? 'Las inscripciones con cuota se cobran en tu cuenta de Mercado Pago: el dinero te llega al instante.'
             : info.collectionMode === 'PLATFORM'
-              ? 'Las inscripciones con cuota se cobran a través de Arena: te transferimos lo cobrado (menos la comisión) cuando termina cada partida.'
+              ? `Las inscripciones con cuota se cobran a través de Arena: te transferimos lo cobrado cuando termina cada partida, con una comisión adicional del ${info.transferFeePercent} % por la transferencia.`
               : 'Todavía no puedes cobrar inscripciones: conecta tu cuenta de Mercado Pago o activa el cobro a través de Arena. Las partidas gratis no lo necesitan.'}
         </span>
       </p>
@@ -166,6 +166,10 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
               Cuando la partida termina, te transferimos lo cobrado menos la comisión de Arena ({info.feePercent} %). Antes queda retenido
               por si hay que reembolsar.
             </li>
+            <li className="font-semibold text-ink">
+              Al no cobrar con tu propia cuenta de Mercado Pago, hay una comisión adicional del {info.transferFeePercent} % por la transferencia,
+              además de la comisión de Mercado Pago.
+            </li>
             <li>Si se reembolsa un pago que ya te transferimos, se descuenta de la siguiente transferencia.</li>
             <li>Si conectas tu cuenta de Mercado Pago, los nuevos cobros van directo a tu cuenta.</li>
           </ul>
@@ -192,6 +196,8 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
                   <dd className="mt-1 font-display text-2xl font-bold tabular-nums">{formatAmount(Math.max(0, b.payable), b.currency)}</dd>
                   <dd className="text-xs text-muted">
                     {b.eligible.payments} {b.eligible.payments === 1 ? 'pago' : 'pagos'} de partidas terminadas
+                    {b.eligible.payments > 0 &&
+                      ` · ${formatAmount(b.eligible.gross, b.currency)} − ${formatAmount(b.eligible.fee, b.currency)} de comisión de Arena − ${formatAmount(b.eligible.transferFee, b.currency)} de transferencia`}
                     {b.deductions > 0 && ` − ${formatAmount(b.deductions, b.currency)} de reembolsos ya transferidos`}
                   </dd>
                   {b.held.payments > 0 && (
@@ -215,7 +221,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
                     <th scope="col" className="py-2 font-semibold">Fecha</th>
                     <th scope="col" className="py-2 font-semibold">Operación</th>
                     <th scope="col" className="py-2 text-right font-semibold">Cobrado</th>
-                    <th scope="col" className="py-2 text-right font-semibold">Comisión y descuentos</th>
+                    <th scope="col" className="py-2 text-right font-semibold">Comisiones y descuentos</th>
                     <th scope="col" className="py-2 text-right font-semibold">Transferido</th>
                   </tr>
                 </thead>
@@ -231,7 +237,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
                         </span>
                       </td>
                       <td className="py-2 text-right tabular-nums">{formatAmount(p.gross, p.currency)}</td>
-                      <td className="py-2 text-right tabular-nums text-muted">−{formatAmount(p.fee + p.deductions, p.currency)}</td>
+                      <td className="py-2 text-right tabular-nums text-muted">−{formatAmount(p.fee + p.transferFee + p.deductions, p.currency)}</td>
                       <td className="py-2 text-right font-semibold tabular-nums">{formatAmount(p.amount, p.currency)}</td>
                     </tr>
                   ))}

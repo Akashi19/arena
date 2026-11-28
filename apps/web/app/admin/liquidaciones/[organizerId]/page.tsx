@@ -62,9 +62,10 @@ export default async function PayoutDetailPage({ params }: Props) {
       {rows.map((b) => (
         <section key={b.currency} className="card space-y-4 p-5" aria-label={`Saldo en ${b.currency}`}>
           <h3 className="text-lg font-bold uppercase">Saldo en {b.currency}</h3>
-          <dl className="grid gap-3 text-sm sm:grid-cols-4">
+          <dl className="grid gap-3 text-sm sm:grid-cols-5">
             <Item label={`Cobrado (${b.eligible.payments} ${b.eligible.payments === 1 ? 'pago' : 'pagos'} de partidas terminadas)`} value={formatAmount(b.eligible.gross, b.currency)} />
             <Item label="Comisión de Arena" value={`−${formatAmount(b.eligible.fee, b.currency)}`} />
+            <Item label="Comisión de transferencia" value={`−${formatAmount(b.eligible.transferFee, b.currency)}`} />
             <Item label="Reembolsos ya liquidados" value={b.deductions ? `−${formatAmount(b.deductions, b.currency)}` : '—'} />
             <Item label="Por transferir" value={formatAmount(b.payable, b.currency)} strong />
           </dl>

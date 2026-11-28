@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { createTournamentAction, updateTournamentAction } from '@/app/actions';
-import { COUNTRIES, CURRENCIES, FORMAT_LABEL, LEVEL_LABEL, PLATFORM_LABEL, toLocalInput } from '@/lib/format';
+import { COUNTRIES, CURRENCIES, FORMAT_LABEL, LEVEL_LABEL, PLATFORM_LABEL, toLocalInput, TRANSFER_FEE_PERCENT } from '@/lib/format';
 import type { Discipline, TournamentDetail } from '@/lib/types';
 import { FormMessage, ImageField, SubmitButton, TzOffsetInput, usePersistentAction } from './forms';
 
@@ -13,7 +13,7 @@ interface Props {
   maxParticipantsLimit: number;
   initial?: TournamentDetail & { sportId?: string; gameId?: string };
   /** Cobro de cuotas: si la cuenta de Mercado Pago está conectada y la comisión de Arena del plan */
-  collect: { canCollect: boolean; feePercent: number };
+  collect: { canCollect: boolean; feePercent: number; transferFeePercent?: number; collectionMode?: 'ORGANIZER_ACCOUNT' | 'PLATFORM' | null };
 }
 
 const CHANNEL_PLACEHOLDERS = ['https://www.twitch.tv/tu-canal', 'https://www.youtube.com/@tu-canal', 'https://www.tiktok.com/@tu-canal', 'https://www.facebook.com/tu-pagina'];
@@ -237,7 +237,8 @@ export function TournamentForm({ sports, games, maxParticipantsLimit, initial, c
       <Section title="Cuota de participación">
         <p className="-mt-2 mb-3 text-xs text-muted">
           Con monto 0 la inscripción es gratuita. Si fijas una cuota, los jugadores la pagan al inscribirse con Mercado Pago: el
-          dinero llega a tu cuenta o, si cobras a través de Arena, te lo transferimos al terminar la partida. No es una apuesta.
+          dinero llega a tu cuenta o, si cobras a través de Arena, te lo transferimos al terminar la partida (con una comisión
+          adicional del {collect.transferFeePercent ?? TRANSFER_FEE_PERCENT} % por la transferencia, además de la de Mercado Pago). No es una apuesta.
         </p>
         <div className="grid max-w-md grid-cols-2 gap-4">
           <label className="block">
@@ -263,7 +264,9 @@ export function TournamentForm({ sports, games, maxParticipantsLimit, initial, c
           (collect.canCollect ? (
             <p className="mt-4 rounded-xl border border-line bg-surface-2/40 p-3 text-xs text-muted">
               Se cobra con Mercado Pago: el cupo se reserva mientras el jugador paga y la inscripción se aprueba sola al
-              confirmarse el pago. Comisión de Arena: {collect.feePercent} % por inscripción (más la de Mercado Pago).
+              confirmarse el pago. Comisión de Arena: {collect.feePercent} % por inscripción
+              {collect.collectionMode === 'PLATFORM' && ` + ${collect.transferFeePercent ?? TRANSFER_FEE_PERCENT} % de transferencia`} (más la de
+              Mercado Pago).
             </p>
           ) : (
             <p className="mt-4 rounded-xl border border-amber/40 bg-amber/5 p-3 text-xs">

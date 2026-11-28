@@ -269,6 +269,9 @@ export const PERIOD_LABEL: Record<string, string> = { MONTHLY: 'Mensual', YEARLY
 export const PROVIDER_LABEL: Record<string, string> = { STRIPE: 'Stripe', MERCADOPAGO: 'Mercado Pago', SANDBOX: 'Pago de prueba', MANUAL: 'Sin cobro' };
 
 /** Importe exacto (a diferencia de formatMoney, 0 no se muestra como «Gratis»). */
+/** Comisión adicional por transferir al organizador que cobra a través de Arena (sin cuenta propia de Mercado Pago). */
+export const TRANSFER_FEE_PERCENT = 3;
+
 export const PAYOUT_ACCOUNT_TYPE_LABEL: Record<string, string> = {
   SAVINGS: 'Cuenta de ahorros',
   CHECKING: 'Cuenta corriente',

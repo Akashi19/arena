@@ -255,6 +255,7 @@ describe('cobro centralizado (Arena cobra y liquida al organizador)', () => {
     const account = await http.get('/api/me/payment-account').set(org).expect(200);
     expect(account.body).toMatchObject({ account: null, canCollect: true, collectionMode: 'PLATFORM' });
     expect(account.body.providers.central).toBe(true);
+    expect(account.body.transferFeePercent).toBe(3);
     const stored = await prisma.organizerPayoutProfile.findFirstOrThrow({ where: { organizer: { user: { username: { startsWith: 'central_' } } } }, orderBy: { createdAt: 'desc' } });
     organizerId = stored.organizerId;
     expect(stored.accountNumberEnc).not.toContain('12345678');
@@ -269,6 +270,8 @@ describe('cobro centralizado (Arena cobra y liquida al organizador)', () => {
     const p = await prisma.registrationPayment.findUniqueOrThrow({ where: { id: paymentId } });
     expect(p).toMatchObject({ collectionMode: 'PLATFORM', accountId: null, provider: 'SANDBOX' });
     expect(Number(p.platformFee)).toBe(1);
+    // Comisión adicional del 3 % por transferir al organizador
+    expect(Number(p.transferFee)).toBe(0.6);
     await http.post(`/api/registration-payments/${paymentId}/sandbox`).set(player).send({ approve: true }).expect(201);
     const reg = await prisma.tournamentRegistration.findUniqueOrThrow({ where: { id: p.registrationId } });
     expect(reg.status).toBe('APPROVED');
@@ -277,7 +280,7 @@ describe('cobro centralizado (Arena cobra y liquida al organizador)', () => {
   it('el saldo queda retenido hasta que la partida termina', async () => {
     const mine = await http.get('/api/me/payouts').set(org).expect(200);
     expect(mine.body.balances).toEqual([
-      expect.objectContaining({ currency: 'PEN', payable: 0, held: { payments: 1, gross: 20, fee: 1, net: 19 } }),
+      expect.objectContaining({ currency: 'PEN', payable: 0, held: { payments: 1, gross: 20, fee: 1, transferFee: 0.6, net: 18.4 } }),
     ]);
     await http.post('/api/admin/payouts').set(admin).send({ organizerId, currency: 'PEN', reference: 'OP-1' }).expect(400);
     // No se puede desactivar con una partida activa con cuota
@@ -289,7 +292,7 @@ describe('cobro centralizado (Arena cobra y liquida al organizador)', () => {
     await prisma.tournament.update({ where: { id: tournamentId }, data: { status: 'FINISHED' } });
     const panel = await http.get('/api/admin/payouts').set(admin).expect(200);
     const row = panel.body.balances.find((b: { organizerId: string }) => b.organizerId === organizerId);
-    expect(row).toMatchObject({ currency: 'PEN', payable: 19, eligible: { payments: 1, gross: 20, fee: 1, net: 19 } });
+    expect(row).toMatchObject({ currency: 'PEN', payable: 18.4, eligible: { payments: 1, gross: 20, fee: 1, transferFee: 0.6, net: 18.4 } });
     expect(row.payoutProfile.accountNumberMasked).toBe('•••• 8012');
     expect(JSON.stringify(panel.body)).not.toContain('12345678');
 
@@ -301,13 +304,13 @@ describe('cobro centralizado (Arena cobra y liquida al organizador)', () => {
     const payout = await http.post('/api/admin/payouts').set(admin).send({ organizerId, currency: 'PEN', reference: 'OP-123456', amount: 999 }).expect(400);
     expect(payout.body.message).toBeDefined(); // el importe no se envía: lo calcula la API
     const done = await http.post('/api/admin/payouts').set(admin).send({ organizerId, currency: 'PEN', reference: 'OP-123456' }).expect(201);
-    expect(done.body).toMatchObject({ gross: 20, fee: 1, deductions: 0, amount: 19, reference: 'OP-123456' });
+    expect(done.body).toMatchObject({ gross: 20, fee: 1, transferFee: 0.6, deductions: 0, amount: 18.4, reference: 'OP-123456' });
     // Nada más que liquidar
     await http.post('/api/admin/payouts').set(admin).send({ organizerId, currency: 'PEN', reference: 'OP-2' }).expect(400);
 
     const mine = await http.get('/api/me/payouts').set(org).expect(200);
     expect(mine.body.balances).toEqual([]);
-    expect(mine.body.payouts[0]).toMatchObject({ amount: 19, reference: 'OP-123456', _count: { payments: 1 } });
+    expect(mine.body.payouts[0]).toMatchObject({ amount: 18.4, transferFee: 0.6, reference: 'OP-123456', _count: { payments: 1 } });
     const notes = await http.get('/api/me/notifications').set(org).expect(200);
     expect(notes.body.items.some((n: { type: string }) => n.type === 'ORGANIZER_PAYOUT_SENT')).toBe(true);
   });
@@ -315,7 +318,7 @@ describe('cobro centralizado (Arena cobra y liquida al organizador)', () => {
   it('un reembolso de un pago ya liquidado se descuenta de la siguiente liquidación', async () => {
     await payments.apply(paymentId, 'REFUNDED', { reason: 'Contracargo' });
     const mine = await http.get('/api/me/payouts').set(org).expect(200);
-    expect(mine.body.balances).toEqual([expect.objectContaining({ currency: 'PEN', deductions: 19, payable: -19 })]);
+    expect(mine.body.balances).toEqual([expect.objectContaining({ currency: 'PEN', deductions: 18.4, payable: -18.4 })]);
     await http.post('/api/admin/payouts').set(admin).send({ organizerId, currency: 'PEN', reference: 'OP-3' }).expect(400);
   });
 
@@ -327,6 +330,7 @@ describe('cobro centralizado (Arena cobra y liquida al organizador)', () => {
     const joined = await join(t.body.id, await register('pcentral2', false)).expect(201);
     const p = await prisma.registrationPayment.findUniqueOrThrow({ where: { id: joined.body.payment.id } });
     expect(p.collectionMode).toBe('ORGANIZER_ACCOUNT');
+    expect(Number(p.transferFee)).toBe(0);
     // Con el cobro a través de Arena activo, desconectar Mercado Pago está permitido
     await http.delete('/api/me/payment-account').set(org).expect(200);
   });
