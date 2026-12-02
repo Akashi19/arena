@@ -6,6 +6,7 @@ import { api } from '@/lib/api';
 import { requireOrganizer } from '@/lib/session';
 import type { Discipline, PaymentAccountInfo } from '@/lib/types';
 import { TournamentForm } from '@/components/tournament-form';
+import { LobbyTerms } from '@/components/lobby-terms';
 
 export const metadata: Metadata = { title: 'Crear sala' };
 
@@ -45,6 +46,7 @@ export default async function NewLobbyPage() {
           <MessagesSquare className="mt-0.5 size-4 shrink-0 text-neon" /> Chat privado entre los participantes confirmados y tú.
         </li>
       </ul>
+      <LobbyTerms />
       {atLimit && (
         <div className="flex items-start gap-3 rounded-2xl border border-amber/50 bg-amber/10 p-4 text-sm text-amber">
           <Sparkles className="mt-0.5 size-5 shrink-0" />

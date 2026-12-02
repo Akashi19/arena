@@ -28,6 +28,7 @@ import { FeedbackPanel } from '@/components/feedback-panel';
 import { TournamentStreamsList } from '@/components/tournament-streams';
 import { ChannelLinks } from '@/components/stream';
 import { LobbyChatPanel } from '@/components/lobby-chat';
+import { LobbyTerms } from '@/components/lobby-terms';
 
 type Props = { params: Promise<{ slug: string }> };
 
@@ -161,6 +162,7 @@ export default async function TournamentPage({ params }: Props) {
             )}
           </section>
 
+          {t.isLobby && <LobbyTerms paid={Number(t.entryFee) > 0} />}
           {t.isLobby &&
             (chat && me ? (
               <LobbyChatPanel lobbyId={t.id} token={socketToken} me={me.username} initial={chat} />

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, useTransition } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, useTransition } from 'react';
 import { MessagesSquare, Send, ShieldCheck } from 'lucide-react';
 import { io, type Socket } from 'socket.io-client';
 import { loadLobbyChatAction, sendLobbyMessageAction } from '@/app/actions';
@@ -15,6 +15,10 @@ function merge(list: LobbyMessage[], incoming: LobbyMessage[]) {
   const next = [...list, ...incoming.filter((m) => !seen.has(m.id))];
   return next.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
+
+// Las horas dependen de la zona horaria del navegador: solo se pintan en el cliente (evita errores de hidratación)
+const noop = () => () => {};
+const useIsClient = () => useSyncExternalStore(noop, () => true, () => false);
 
 const time = (iso: string) => new Date(iso).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' });
 const day = (iso: string) => new Date(iso).toLocaleDateString('es', { day: 'numeric', month: 'short' });
@@ -31,6 +35,7 @@ export function LobbyChatPanel({ lobbyId, token, me, initial }: { lobbyId: strin
   const [live, setLive] = useState(false);
   const [pending, startTransition] = useTransition();
   const listRef = useRef<HTMLOListElement>(null);
+  const isClient = useIsClient();
 
   // Socket propio (autenticado) para no depender del token con que se abrió el de notificaciones
   useEffect(() => {
@@ -96,7 +101,7 @@ export function LobbyChatPanel({ lobbyId, token, me, initial }: { lobbyId: strin
         {messages.length === 0 && <li className="py-8 text-center text-sm text-muted">Todavía no hay mensajes. Saluda a tu rival y coordinen el encuentro.</li>}
         {messages.map((m, i) => {
           const mine = m.author.username === me;
-          const newDay = i === 0 || day(messages[i - 1].createdAt) !== day(m.createdAt);
+          const newDay = isClient && (i === 0 || day(messages[i - 1].createdAt) !== day(m.createdAt));
           return (
             <li key={m.id}>
               {newDay && <p className="mb-2 text-center text-[11px] uppercase tracking-wider text-muted">{day(m.createdAt)}</p>}
@@ -110,7 +115,7 @@ export function LobbyChatPanel({ lobbyId, token, me, initial }: { lobbyId: strin
                         <ShieldCheck className="size-3" aria-hidden /> Organizador
                       </>
                     )}
-                    <span className="font-normal text-muted">· {time(m.createdAt)}</span>
+                    {isClient && <span className="font-normal text-muted">· {time(m.createdAt)}</span>}
                   </p>
                   <p className="whitespace-pre-line break-words">{m.body}</p>
                 </div>

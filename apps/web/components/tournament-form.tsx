@@ -6,6 +6,7 @@ import { createTournamentAction, updateTournamentAction } from '@/app/actions';
 import { COUNTRIES, CURRENCIES, FORMAT_LABEL, LEVEL_LABEL, PLATFORM_LABEL, toLocalInput, TRANSFER_FEE_PERCENT } from '@/lib/format';
 import type { Discipline, TournamentDetail } from '@/lib/types';
 import { FormMessage, ImageField, SubmitButton, TzOffsetInput, usePersistentAction } from './forms';
+import { LobbyTerms } from './lobby-terms';
 
 interface Props {
   sports: Discipline[];
@@ -285,13 +286,20 @@ export function TournamentForm({ sports, games, maxParticipantsLimit, initial, c
             </select>
           </label>
         </div>
+        {lobby && <LobbyTerms paid={paid} className="mt-4" />}
         {paid &&
           (collect.canCollect ? (
             <p className="mt-4 rounded-xl border border-line bg-surface-2/40 p-3 text-xs text-muted">
               Se cobra con Mercado Pago: el cupo se reserva mientras el jugador paga y la inscripción se aprueba sola al
-              confirmarse el pago. Comisión de Arena: {collect.feePercent} % por inscripción
-              {collect.collectionMode === 'PLATFORM' && ` + ${collect.transferFeePercent ?? TRANSFER_FEE_PERCENT} % de transferencia`} (más la de
-              Mercado Pago).
+              confirmarse el pago.
+              {!lobby && (
+                <>
+                  {' '}
+                  Comisión de Arena: {collect.feePercent} % por inscripción
+                  {collect.collectionMode === 'PLATFORM' && ` + ${collect.transferFeePercent ?? TRANSFER_FEE_PERCENT} % de transferencia`} (más la
+                  de Mercado Pago).
+                </>
+              )}
             </p>
           ) : (
             <p className="mt-4 rounded-xl border border-amber/40 bg-amber/5 p-3 text-xs">
