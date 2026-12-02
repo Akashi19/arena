@@ -18,6 +18,7 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateIf,
 } from 'class-validator';
 import {
   CompetitiveLevel,
@@ -65,7 +66,9 @@ export class CreateTournamentDto {
   @IsDate()
   registrationDeadline: Date;
 
-  @ApiProperty({ minimum: 2, maximum: 1024 })
+  @ApiProperty({ minimum: 2, maximum: 1024, description: 'En salas se ignora: siempre 2' })
+  // Las salas fijan cupo y formato en el servidor
+  @ValidateIf((o: { lobby?: boolean }) => !o.lobby)
   @Type(() => Number)
   @IsInt()
   @Min(2)
@@ -73,7 +76,10 @@ export class CreateTournamentDto {
   maxParticipants: number;
 
   @ApiProperty({ enum: TournamentMode }) @IsEnum(TournamentMode) mode: TournamentMode;
-  @ApiProperty({ enum: TournamentFormat }) @IsEnum(TournamentFormat) format: TournamentFormat;
+  @ApiProperty({ enum: TournamentFormat, description: 'En salas se ignora: un único encuentro' })
+  @ValidateIf((o: { lobby?: boolean }) => !o.lobby)
+  @IsEnum(TournamentFormat)
+  format: TournamentFormat;
 
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(2) @Max(32) groupCount?: number;
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(8) qualifiersPerGroup?: number;
@@ -147,9 +153,17 @@ export class CreateTournamentDto {
   @Transform(bool)
   @IsBoolean()
   draft?: boolean;
+
+  @ApiPropertyOptional({
+    description: 'Crear una sala: un único encuentro entre 2 jugadores o 2 equipos, sin torneo, con chat privado. Fija cupo 2 y no puntúa en el ranking',
+  })
+  @IsOptional()
+  @Transform(bool)
+  @IsBoolean()
+  lobby?: boolean;
 }
 
-export class UpdateTournamentDto extends PartialType(OmitType(CreateTournamentDto, ['draft'] as const)) {
+export class UpdateTournamentDto extends PartialType(OmitType(CreateTournamentDto, ['draft', 'lobby'] as const)) {
   @ApiPropertyOptional({ description: 'Motivo del cambio (se notifica a los inscritos si cambia el horario)' })
   @IsOptional()
   @Transform(trim)
@@ -195,6 +209,11 @@ export class TournamentListQuery extends PaginationQuery {
   @ApiPropertyOptional({ description: 'username del organizador' }) @IsOptional() @IsString() organizer?: string;
   @ApiPropertyOptional() @IsOptional() @Transform(bool) @IsBoolean() featured?: boolean;
   @ApiPropertyOptional() @IsOptional() @Transform(bool) @IsBoolean() verifiedOnly?: boolean;
+  @ApiPropertyOptional({ description: 'true: solo salas (lobbies); por defecto solo partidas de torneo' })
+  @IsOptional()
+  @Transform(bool)
+  @IsBoolean()
+  lobby?: boolean;
   @ApiPropertyOptional({ enum: ['upcoming', 'recent', 'fee_asc', 'fee_desc', 'popular'] })
   @IsOptional()
   @IsIn(['upcoming', 'recent', 'fee_asc', 'fee_desc', 'popular'])
@@ -203,6 +222,10 @@ export class TournamentListQuery extends PaginationQuery {
 
 export class MyTournamentsQuery extends PaginationQuery {
   @ApiPropertyOptional({ enum: TournamentStatus }) @IsOptional() @IsEnum(TournamentStatus) status?: TournamentStatus;
+  @ApiPropertyOptional({ enum: ['true', 'false'], description: 'true: solo salas; false: solo partidas de torneo; vacío: todas' })
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  lobby?: 'true' | 'false';
   @ApiPropertyOptional() @IsOptional() @Transform(trim) @IsString() q?: string;
 }
 

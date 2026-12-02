@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { CalendarDays, Gamepad2, Gift, MapPin, Trophy, Users, Wifi } from 'lucide-react';
+import { CalendarDays, Gamepad2, Gift, MapPin, Swords, Trophy, Users, Wifi } from 'lucide-react';
 import { flag, formatDateTime, formatMoney, FORMAT_LABEL, MODE_LABEL } from '@/lib/format';
 import type { TournamentCard as Card } from '@/lib/types';
 import { OrganizerTag, StatusBadge } from './ui';
@@ -39,7 +39,13 @@ export function TournamentCard({ t }: { t: Card }) {
           <OrganizerTag organizer={t.organizer} />
         </div>
         <div>
-          {t.competition && <p className="truncate text-xs font-semibold uppercase tracking-wider text-neon-2">{t.competition.name}</p>}
+          {t.isLobby ? (
+            <p className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wider text-neon-2">
+              <Swords className="size-3.5" /> Sala · {t.mode === 'TEAM' ? 'equipo vs equipo' : '1 vs 1'}
+            </p>
+          ) : (
+            t.competition && <p className="truncate text-xs font-semibold uppercase tracking-wider text-neon-2">{t.competition.name}</p>
+          )}
           <h3 className="line-clamp-2 text-lg font-bold leading-tight">
             <Link href={`/torneos/${t.slug}`} className="after:absolute after:inset-0 hover:text-neon">
               {t.name}
@@ -56,7 +62,7 @@ export function TournamentCard({ t }: { t: Card }) {
             <span className="truncate">{t.isOnline ? 'Online' : `${t.city ?? t.location ?? ''} ${flag(t.country)}`}</span>
           </li>
           <li className="flex items-center gap-2">
-            <Users className="size-4 shrink-0 text-neon" /> {MODE_LABEL[t.mode]} · {FORMAT_LABEL[t.format]}
+            <Users className="size-4 shrink-0 text-neon" /> {t.isLobby ? 'Encuentro único' : `${MODE_LABEL[t.mode]} · ${FORMAT_LABEL[t.format]}`}
           </li>
           {t.prize && (
             <li className="flex items-center gap-2 font-semibold text-ink" title={t.prize}>

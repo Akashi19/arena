@@ -58,7 +58,7 @@ export default async function ManageTournamentPage({
       <TournamentLive tournamentId={t.id} />
       {sp.creada && (
         <div className="rounded-2xl border border-lime/40 bg-lime/10 p-4 text-sm text-lime">
-          ¡Partida creada! Comparte el enlace público:{' '}
+          ¡{t.isLobby ? 'Sala creada' : 'Partida creada'}! Comparte el enlace público:{' '}
           <Link href={`/torneos/${t.slug}`} className="font-semibold underline">/torneos/{t.slug}</Link>
         </div>
       )}
@@ -66,6 +66,7 @@ export default async function ManageTournamentPage({
         <div>
           <div className="mb-1 flex items-center gap-2">
             <StatusBadge status={t.status} />
+            {t.isLobby && <span className="chip border-neon-2/40 text-neon-2">Sala · {t.mode === 'TEAM' ? 'equipo vs equipo' : '1 vs 1'}</span>}
             <span className="text-sm text-muted">{t.game?.name ?? t.sport?.name}</span>
           </div>
           <h1 className="text-3xl font-bold">{t.name}</h1>
@@ -74,7 +75,7 @@ export default async function ManageTournamentPage({
           </p>
         </div>
         <Link href={`/torneos/${t.slug}`} className="btn-ghost">
-          <ExternalLink className="size-4" /> Ver página pública
+          <ExternalLink className="size-4" /> {t.isLobby ? 'Página pública y chat' : 'Ver página pública'}
         </Link>
       </div>
 
@@ -85,9 +86,9 @@ export default async function ManageTournamentPage({
 
       <nav className="-mx-1 flex gap-1 overflow-x-auto border-b border-line px-1">
         {[
-          ...(started ? [['fixture', 'Fixture y resultados']] : []),
+          ...(started ? [['fixture', t.isLobby ? 'Encuentro y resultado' : 'Fixture y resultados']] : []),
           ['inscripciones', `Inscripciones`],
-          ...(editable ? [['editar', 'Editar partida']] : []),
+          ...(editable ? [['editar', t.isLobby ? 'Editar sala' : 'Editar partida']] : []),
           ['portada', 'Portada'],
         ].map(([key, label]) => (
           <Link

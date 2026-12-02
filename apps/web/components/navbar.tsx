@@ -10,6 +10,7 @@ const links = [
   { href: '/torneos', label: 'Torneos' },
   { href: '/torneos?category=ESPORT', label: 'eSports' },
   { href: '/torneos?category=SPORT', label: 'Deportes' },
+  { href: '/salas', label: 'Salas' },
   { href: '/jugadores', label: 'Jugadores' },
   { href: '/rankings', label: 'Rankings' },
   { href: '/transmisiones', label: 'En vivo' },

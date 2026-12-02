@@ -14,13 +14,17 @@ interface Props {
   initial?: TournamentDetail & { sportId?: string; gameId?: string };
   /** Cobro de cuotas: si la cuenta de Mercado Pago está conectada y la comisión de Arena del plan */
   collect: { canCollect: boolean; feePercent: number; transferFeePercent?: number; collectionMode?: 'ORGANIZER_ACCOUNT' | 'PLATFORM' | null };
+  /** Sala (lobby): un único encuentro entre 2 jugadores o 2 equipos, sin torneo ni formato */
+  lobby?: boolean;
 }
 
 const CHANNEL_PLACEHOLDERS = ['https://www.twitch.tv/tu-canal', 'https://www.youtube.com/@tu-canal', 'https://www.tiktok.com/@tu-canal', 'https://www.facebook.com/tu-pagina'];
 
 /** Formulario de creación/edición de partidas. Toda validación definitiva ocurre en la API. */
-export function TournamentForm({ sports, games, maxParticipantsLimit, initial, collect }: Props) {
+export function TournamentForm({ sports, games, maxParticipantsLimit, initial, collect, lobby: lobbyProp }: Props) {
   const editing = !!initial;
+  const lobby = initial ? !!initial.isLobby : !!lobbyProp;
+  const noun = lobby ? 'sala' : 'partida';
   const [state, onSubmit, pending] = usePersistentAction(editing ? updateTournamentAction : createTournamentAction, {});
   const [category, setCategory] = useState<'ESPORT' | 'SPORT'>(initial?.category ?? 'ESPORT');
   const [format, setFormat] = useState(initial?.format ?? 'SINGLE_ELIMINATION');
@@ -42,18 +46,29 @@ export function TournamentForm({ sports, games, maxParticipantsLimit, initial, c
     <form method="post" onSubmit={onSubmit} className="space-y-6">
       {editing && <input type="hidden" name="id" value={initial.id} />}
       {locked && <input type="hidden" name="locked" value="1" />}
+      {lobby && !editing && <input type="hidden" name="lobby" value="1" />}
       <TzOffsetInput />
 
       <Section title="Información general">
         <div className="grid gap-4 md:grid-cols-2">
           <label className="block md:col-span-2">
-            <span className="label">Nombre de la partida *</span>
-            <input name="name" required minLength={3} maxLength={100} defaultValue={initial?.name} className="input" placeholder="Copa Relámpago – Fecha 1" />
+            <span className="label">Nombre de la {noun} *</span>
+            <input
+              name="name"
+              required
+              minLength={3}
+              maxLength={100}
+              defaultValue={initial?.name}
+              className="input"
+              placeholder={lobby ? 'Reto 1 vs 1 – Viernes' : 'Copa Relámpago – Fecha 1'}
+            />
           </label>
-          <label className="block md:col-span-2">
-            <span className="label">Nombre del torneo / competición</span>
-            <input name="competitionName" maxLength={100} defaultValue={initial?.competition?.name} className="input" placeholder="Copa Internacional 2026 (opcional)" />
-          </label>
+          {!lobby && (
+            <label className="block md:col-span-2">
+              <span className="label">Nombre del torneo / competición</span>
+              <input name="competitionName" maxLength={100} defaultValue={initial?.competition?.name} className="input" placeholder="Copa Internacional 2026 (opcional)" />
+            </label>
+          )}
           <label className="block md:col-span-2">
             <span className="label">Descripción</span>
             <textarea name="description" rows={3} maxLength={5000} defaultValue={initial?.description ?? ''} className="input" />
@@ -108,7 +123,7 @@ export function TournamentForm({ sports, games, maxParticipantsLimit, initial, c
         </fieldset>
       </Section>
 
-      <Section title="Fechas y cupos">
+      <Section title={lobby ? 'Fecha' : 'Fechas y cupos'}>
         <div className="grid gap-4 md:grid-cols-3">
           <label className="block">
             <span className="label">Inicio (fecha y hora) *</span>
@@ -118,11 +133,18 @@ export function TournamentForm({ sports, games, maxParticipantsLimit, initial, c
             <span className="label">Límite de inscripción *</span>
             <input type="datetime-local" name="registrationDeadline" required defaultValue={toLocalInput(initial?.registrationDeadline)} className="input" />
           </label>
-          <label className="block">
-            <span className="label">Máx. participantes *</span>
-            <input type="number" name="maxParticipants" required min={2} max={1024} defaultValue={initial?.maxParticipants ?? 16} className="input" />
-            <span className="mt-1 block text-xs text-muted">Tu plan permite hasta {maxParticipantsLimit}.</span>
-          </label>
+          {lobby ? (
+            <div className="block">
+              <span className="label">Participantes</span>
+              <p className="rounded-xl border border-line bg-surface-2/40 px-3 py-2.5 text-sm">2 · un único encuentro</p>
+            </div>
+          ) : (
+            <label className="block">
+              <span className="label">Máx. participantes *</span>
+              <input type="number" name="maxParticipants" required min={2} max={1024} defaultValue={initial?.maxParticipants ?? 16} className="input" />
+              <span className="mt-1 block text-xs text-muted">Tu plan permite hasta {maxParticipantsLimit}.</span>
+            </label>
+          )}
           {editing && (
             <label className="block md:col-span-3">
               <span className="label">Motivo del cambio de horario (se notifica a los inscritos)</span>
@@ -132,30 +154,32 @@ export function TournamentForm({ sports, games, maxParticipantsLimit, initial, c
         </div>
       </Section>
 
-      <Section title="Formato">
+      <Section title={lobby ? 'Modalidad y requisitos' : 'Formato'}>
         <fieldset disabled={locked} className="grid gap-4 md:grid-cols-2">
           <label className="block">
             <span className="label">Modalidad *</span>
             <select name="mode" className="input" defaultValue={initial?.mode ?? 'INDIVIDUAL'}>
-              <option value="INDIVIDUAL">Individual</option>
-              <option value="TEAM">Por equipos</option>
+              <option value="INDIVIDUAL">{lobby ? '1 vs 1 (jugadores)' : 'Individual'}</option>
+              <option value="TEAM">{lobby ? 'Equipo vs equipo' : 'Por equipos'}</option>
             </select>
           </label>
-          <label className="block">
-            <span className="label">Formato *</span>
-            <select name="format" className="input" value={format} onChange={(e) => setFormat(e.target.value as typeof format)}>
-              {Object.entries(FORMAT_LABEL).map(([v, t]) => (
-                <option key={v} value={v}>{t}</option>
-              ))}
-            </select>
-          </label>
-          {(format === 'GROUPS' || format === 'GROUPS_PLAYOFFS') && (
+          {!lobby && (
+            <label className="block">
+              <span className="label">Formato *</span>
+              <select name="format" className="input" value={format} onChange={(e) => setFormat(e.target.value as typeof format)}>
+                {Object.entries(FORMAT_LABEL).map(([v, t]) => (
+                  <option key={v} value={v}>{t}</option>
+                ))}
+              </select>
+            </label>
+          )}
+          {!lobby && (format === 'GROUPS' || format === 'GROUPS_PLAYOFFS') && (
             <label className="block">
               <span className="label">Número de grupos *</span>
               <input type="number" name="groupCount" min={2} max={32} required defaultValue={initial?.groupCount ?? 4} className="input" />
             </label>
           )}
-          {format === 'GROUPS_PLAYOFFS' && (
+          {!lobby && format === 'GROUPS_PLAYOFFS' && (
             <label className="block">
               <span className="label">Clasifican por grupo *</span>
               <input type="number" name="qualifiersPerGroup" min={1} max={8} required defaultValue={initial?.qualifiersPerGroup ?? 2} className="input" />
@@ -212,7 +236,7 @@ export function TournamentForm({ sports, games, maxParticipantsLimit, initial, c
         <div className="grid gap-4 md:grid-cols-3">
           <label className="flex items-center gap-2 text-sm md:col-span-3">
             <input type="checkbox" name="isOnline" checked={online} onChange={(e) => setOnline(e.target.checked)} className="accent-[var(--color-neon)]" />
-            Partida online
+            {lobby ? 'Sala online' : 'Partida online'}
           </label>
           {!online && (
             <label className="block">
@@ -236,6 +260,7 @@ export function TournamentForm({ sports, games, maxParticipantsLimit, initial, c
 
       <Section title="Cuota de participación">
         <p className="-mt-2 mb-3 text-xs text-muted">
+          {lobby && 'Cada uno de los 2 participantes paga la cuota al inscribirse. '}
           Con monto 0 la inscripción es gratuita. Si fijas una cuota, los jugadores la pagan al inscribirse con Mercado Pago: el
           dinero llega a tu cuenta o, si cobras a través de Arena, te lo transferimos al terminar la partida (con una comisión
           adicional del {collect.transferFeePercent ?? TRANSFER_FEE_PERCENT} % por la transferencia, además de la de Mercado Pago). No es una apuesta.
@@ -270,7 +295,7 @@ export function TournamentForm({ sports, games, maxParticipantsLimit, initial, c
             </p>
           ) : (
             <p className="mt-4 rounded-xl border border-amber/40 bg-amber/5 p-3 text-xs">
-              Las cuotas se cobran con Mercado Pago. Para publicar una partida con cuota, primero{' '}
+              Las cuotas se cobran con Mercado Pago. Para publicar una {noun} con cuota, primero{' '}
               <Link href="/dashboard/cobros" className="font-semibold text-neon underline">
                 conecta tu cuenta o activa el cobro a través de Arena en «Cobros»
               </Link>{' '}
@@ -304,7 +329,7 @@ export function TournamentForm({ sports, games, maxParticipantsLimit, initial, c
 
       <Section title="Premio">
         <p className="-mt-2 mb-3 text-xs text-muted">
-          Opcional. Se muestra en el buscador y en la página de la partida. Ejemplo: «500 USD al campeón» o «Teclado mecánico + 200
+          Opcional. Se muestra en el buscador y en la página de la {noun}. Ejemplo: «500 USD al campeón» o «Teclado mecánico + 200
           USD».
         </p>
         <label className="block max-w-xl">
@@ -323,7 +348,7 @@ export function TournamentForm({ sports, games, maxParticipantsLimit, initial, c
       <Section title="Reglamento">
         <div className="grid gap-4">
           <label className="block">
-            <span className="label">Reglamento de la partida</span>
+            <span className="label">Reglamento de la {noun}</span>
             <textarea name="rules" rows={6} maxLength={20000} defaultValue={initial?.rules ?? ''} className="input font-mono text-xs" />
           </label>
           <label className="block">
@@ -342,7 +367,7 @@ export function TournamentForm({ sports, games, maxParticipantsLimit, initial, c
             <input type="checkbox" name="draft" className="accent-[var(--color-neon)]" /> Guardar como borrador
           </label>
         )}
-        <SubmitButton pending={pending} pendingText={editing ? 'Guardando…' : 'Publicando…'}>{editing ? 'Guardar cambios' : 'Crear partida'}</SubmitButton>
+        <SubmitButton pending={pending} pendingText={editing ? 'Guardando…' : 'Publicando…'}>{editing ? 'Guardar cambios' : lobby ? 'Crear sala' : 'Crear partida'}</SubmitButton>
       </div>
     </form>
   );

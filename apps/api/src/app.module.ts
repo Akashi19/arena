@@ -13,6 +13,7 @@ import { AuthModule } from './auth/auth.js';
 import { OrganizersModule } from './organizers/organizers.js';
 import { CatalogModule } from './catalog/catalog.js';
 import { TournamentsModule } from './tournaments/tournaments.module.js';
+import { LobbiesModule } from './lobbies/lobbies.js';
 import { TeamsModule } from './teams/teams.js';
 import { DashboardModule } from './dashboard/dashboard.js';
 import { MatchesModule } from './matches/matches.js';
@@ -55,6 +56,7 @@ class HealthController {
     OrganizersModule,
     CatalogModule,
     TournamentsModule,
+    LobbiesModule,
     MatchesModule,
     PlayersModule,
     ReputationModule,

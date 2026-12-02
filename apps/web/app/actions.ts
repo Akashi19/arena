@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { api, ApiError } from '@/lib/api';
 import { clearSessionCookies, setSessionCookies } from '@/lib/session';
+import type { LobbyChat, LobbyMessage } from '@/lib/types';
 
 export interface ActionState {
   ok?: boolean;
@@ -271,7 +272,7 @@ export async function createTournamentAction(_: ActionState, fd: FormData): Prom
   try {
     const t = await api<{ id: string }>('/tournaments', {
       method: 'POST',
-      body: { ...tournamentBody(fd), draft: fd.get('draft') === 'on' },
+      body: { ...tournamentBody(fd), draft: fd.get('draft') === 'on', ...(fd.get('lobby') === '1' ? { lobby: true } : {}) },
     });
     id = t.id;
     const cover = fd.get('cover');
@@ -1370,5 +1371,23 @@ export async function runBillingLifecycleAction(_: ActionState): Promise<ActionS
     return { ok: true, message: `Revisión hecha: ${r.notices} avisos, ${r.pastDue} con pago pendiente, ${r.ended + r.expired} pasaron a Free, ${r.checkoutsExpired} pagos sin completar anulados.` };
   } catch (e) {
     return fail(e);
+  }
+}
+
+// =========================================================================== Salas (chat)
+
+export async function loadLobbyChatAction(lobbyId: string): Promise<{ chat: LobbyChat } | { error: string }> {
+  try {
+    return { chat: await api<LobbyChat>(`/tournaments/${encodeURIComponent(lobbyId)}/chat`) };
+  } catch (e) {
+    return { error: fail(e).error ?? 'No se pudo cargar el chat' };
+  }
+}
+
+export async function sendLobbyMessageAction(lobbyId: string, body: string): Promise<{ message: LobbyMessage } | { error: string }> {
+  try {
+    return { message: await api<LobbyMessage>(`/tournaments/${encodeURIComponent(lobbyId)}/chat`, { method: 'POST', body: { body } }) };
+  } catch (e) {
+    return { error: fail(e).error ?? 'No se pudo enviar el mensaje' };
   }
 }

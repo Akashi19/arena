@@ -1,10 +1,10 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { CalendarClock, CalendarDays, Crown, Gamepad2, Gift, MapPin, Medal, Settings, Star, Trophy, Users, Wifi } from 'lucide-react';
+import { CalendarClock, CalendarDays, Crown, Gamepad2, Gift, MapPin, Medal, MessagesSquare, Settings, Star, Swords, Trophy, Users, Wifi } from 'lucide-react';
 import { api, apiOrNull } from '@/lib/api';
-import { getMe } from '@/lib/session';
-import type { Fixture, Team, TournamentDetail, TournamentFeedback, TournamentStreams } from '@/lib/types';
+import { getMe, getSocketToken } from '@/lib/session';
+import type { Fixture, LobbyChat, Team, TournamentDetail, TournamentFeedback, TournamentStreams } from '@/lib/types';
 import {
   COUNTRIES,
   flag,
@@ -27,6 +27,7 @@ import { FixtureView } from '@/components/fixture-view';
 import { FeedbackPanel } from '@/components/feedback-panel';
 import { TournamentStreamsList } from '@/components/tournament-streams';
 import { ChannelLinks } from '@/components/stream';
+import { LobbyChatPanel } from '@/components/lobby-chat';
 
 type Props = { params: Promise<{ slug: string }> };
 
@@ -47,11 +48,14 @@ export default async function TournamentPage({ params }: Props) {
   const t = await apiOrNull<TournamentDetail>(`/tournaments/${encodeURIComponent(slug)}`);
   if (!t) notFound();
   const started = t.status === 'IN_PROGRESS' || t.status === 'FINISHED' || t.status === 'CANCELLED';
-  const [teams, fixture, feedback, streams] = await Promise.all([
+  const [teams, fixture, feedback, streams, chat, socketToken] = await Promise.all([
     me && t.mode === 'TEAM' ? api<Team[]>('/me/teams').catch(() => []) : Promise.resolve([] as Team[]),
     t.status === 'IN_PROGRESS' || t.status === 'FINISHED' ? apiOrNull<Fixture>(`/tournaments/${t.id}/fixture`) : Promise.resolve(null),
     me && started && !t.viewer?.canManage ? apiOrNull<TournamentFeedback>(`/tournaments/${t.id}/feedback`) : Promise.resolve(null),
     t.status !== 'DRAFT' && t.status !== 'CANCELLED' ? apiOrNull<TournamentStreams>(`/tournaments/${t.id}/streams`) : Promise.resolve(null),
+    // Chat privado de la sala: la API responde 403 a quien no es participante aprobado ni organizador
+    me && t.isLobby ? api<LobbyChat>(`/tournaments/${t.id}/chat`).catch(() => null) : Promise.resolve(null),
+    me && t.isLobby ? getSocketToken() : Promise.resolve(null),
   ]);
   const showFeedback = !!feedback && (feedback.canRate || !!feedback.rating || feedback.canReportIncident);
   const ownedTeams = teams.filter((team) => team.ownerId === me?.id || team.captainId === me?.player?.id);
@@ -84,6 +88,11 @@ export default async function TournamentPage({ params }: Props) {
                 {discipline?.name}
               </span>
               {t.platform && <span className="chip">{PLATFORM_LABEL[t.platform]}</span>}
+              {t.isLobby && (
+                <span className="chip border-neon-2/40 text-neon-2">
+                  <Swords className="size-3.5" /> Sala · {t.mode === 'TEAM' ? 'equipo vs equipo' : '1 vs 1'}
+                </span>
+              )}
             </div>
             {t.competition && <p className="text-sm font-semibold uppercase tracking-wider text-neon-2">{t.competition.name}</p>}
             <h1 className="text-4xl font-bold leading-tight md:text-5xl">{t.name}</h1>
@@ -108,13 +117,15 @@ export default async function TournamentPage({ params }: Props) {
 
       {t.status === 'CANCELLED' && (
         <div className="rounded-2xl border border-danger/50 bg-danger/10 p-4 text-sm text-danger">
-          Esta partida fue cancelada. {t.cancelledReason && <>Motivo: {t.cancelledReason}</>}
+          Esta {t.isLobby ? 'sala' : 'partida'} fue cancelada. {t.cancelledReason && <>Motivo: {t.cancelledReason}</>}
         </div>
       )}
       {t.champion && (
         <div className="flex items-center gap-3 rounded-2xl border border-amber/40 bg-amber/10 p-4">
           <Crown className="size-6 text-amber" />
-          <span className="font-display text-xl font-bold">Campeón: {t.champion.team?.name ?? t.champion.player?.nickname}</span>
+          <span className="font-display text-xl font-bold">
+            {t.isLobby ? 'Ganador' : 'Campeón'}: {t.champion.team?.name ?? t.champion.player?.nickname}
+          </span>
           {t.mvp && (
             <span className="ml-auto flex items-center gap-1.5 text-sm">
               <Star className="size-4 text-amber" fill="currentColor" /> Jugador destacado:{' '}
@@ -138,7 +149,7 @@ export default async function TournamentPage({ params }: Props) {
             <Info icon={<CalendarClock />} label="Inscripción hasta" value={formatDateTime(t.registrationDeadline)} />
             <Info icon={t.isOnline ? <Wifi /> : <MapPin />} label="Lugar" value={t.isOnline ? 'Online' : `${t.location ?? ''}${t.city ? `, ${t.city}` : ''} ${flag(t.country)}`} />
             <Info icon={<Users />} label="Cupos" value={`${t.registeredCount}/${t.maxParticipants} · ${t.spotsLeft} libres`} />
-            <Info icon={<Trophy />} label="Formato" value={FORMAT_LABEL[t.format]} />
+            <Info icon={<Trophy />} label="Formato" value={t.isLobby ? 'Encuentro único' : FORMAT_LABEL[t.format]} />
             <Info icon={<Users />} label="Modalidad" value={MODE_LABEL[t.mode]} />
             <Info icon={<Trophy />} label="Cuota de inscripción" value={formatMoney(t.entryFee, t.currency)} />
             {t.prize && <Info icon={<Gift />} label="Premio" value={t.prize} />}
@@ -149,6 +160,19 @@ export default async function TournamentPage({ params }: Props) {
               <Info icon={<Medal />} label="Rango requerido" value={`${t.minRank?.rankName ?? '—'} a ${t.maxRank?.rankName ?? '—'}`} />
             )}
           </section>
+
+          {t.isLobby &&
+            (chat && me ? (
+              <LobbyChatPanel lobbyId={t.id} token={socketToken} me={me.username} initial={chat} />
+            ) : (
+              <section className="card flex items-start gap-3 p-5 text-sm text-muted">
+                <MessagesSquare className="mt-0.5 size-5 shrink-0 text-neon" />
+                <p>
+                  Esta sala tiene un chat privado entre los 2 participantes y el organizador.{' '}
+                  {me ? 'Se habilita cuando tu inscripción está confirmada.' : 'Inicia sesión e inscríbete para usarlo.'}
+                </p>
+              </section>
+            ))}
 
           {t.description && (
             <Block title="Descripción">
@@ -201,7 +225,7 @@ export default async function TournamentPage({ params }: Props) {
           )}
 
           {fixture && fixture.matches.length > 0 && (
-            <Block title="Fixture y resultados">
+            <Block title={t.isLobby ? 'Encuentro' : 'Fixture y resultados'}>
               <FixtureView fixture={fixture} />
             </Block>
           )}

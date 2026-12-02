@@ -77,6 +77,8 @@ export interface TournamentCard {
   coverUrl: string | null;
   platform: string | null;
   isFeatured: boolean;
+  /** Sala: un único encuentro entre 2 jugadores o 2 equipos, con chat privado */
+  isLobby?: boolean;
   competition: { name: string } | null;
   sport: Discipline | null;
   game: Discipline | null;
@@ -1131,4 +1133,17 @@ export interface PayoutBankDetails extends PayoutProfile {
 
 export interface RegistrationPaymentList extends Paginated<RegistrationPaymentView> {
   totals: { currency: string; payments: number; gross: number; fee: number; net: number }[];
+}
+
+export interface LobbyMessage {
+  id: string;
+  body: string;
+  createdAt: string;
+  author: { id: string; username: string; avatarUrl: string | null; isOrganizer: boolean };
+}
+
+export interface LobbyChat {
+  role: 'ORGANIZER' | 'PARTICIPANT' | 'ADMIN';
+  canPost: boolean;
+  messages: LobbyMessage[];
 }

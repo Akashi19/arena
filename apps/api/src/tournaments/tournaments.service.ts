@@ -58,6 +58,7 @@ export const tournamentCardSelect = {
   coverUrl: true,
   platform: true,
   isFeatured: true,
+  isLobby: true,
   competition: { select: { name: true } },
   sport: { select: { id: true, name: true, slug: true, iconUrl: true } },
   game: { select: { id: true, name: true, slug: true, logoUrl: true } },
@@ -103,6 +104,8 @@ export class TournamentsService {
       // Los borradores nunca son públicos
       { status: q.status && q.status !== 'DRAFT' ? q.status : { in: ['OPEN', 'IN_PROGRESS'] } },
       { organizer: { user: { status: 'ACTIVE' } } },
+      // Las salas tienen su propio listado
+      { isLobby: q.lobby === true },
     ];
     if (q.q) {
       and.push({
@@ -158,7 +161,7 @@ export class TournamentsService {
   /** Datos para la página principal en una sola llamada. */
   async home() {
     const now = new Date();
-    const base: Prisma.TournamentWhereInput = { organizer: { user: { status: 'ACTIVE' } } };
+    const base: Prisma.TournamentWhereInput = { organizer: { user: { status: 'ACTIVE' } }, isLobby: false };
     const [upcoming, recent, featured, organizers, sports, games] = await Promise.all([
       this.prisma.tournament.findMany({
         where: { ...base, status: 'OPEN', startsAt: { gte: now } },
@@ -192,7 +195,7 @@ export class TournamentsService {
           name: true,
           slug: true,
           iconUrl: true,
-          _count: { select: { tournaments: { where: { status: { in: ['OPEN', 'IN_PROGRESS'] } } } } },
+          _count: { select: { tournaments: { where: { status: { in: ['OPEN', 'IN_PROGRESS'] }, isLobby: false } } } },
         },
       }),
       this.prisma.game.findMany({
@@ -204,7 +207,7 @@ export class TournamentsService {
           slug: true,
           logoUrl: true,
           category: true,
-          _count: { select: { tournaments: { where: { status: { in: ['OPEN', 'IN_PROGRESS'] } } } } },
+          _count: { select: { tournaments: { where: { status: { in: ['OPEN', 'IN_PROGRESS'] }, isLobby: false } } } },
         },
       }),
     ]);
@@ -327,6 +330,7 @@ export class TournamentsService {
     const where: Prisma.TournamentWhereInput = {
       organizerId: organizer.id,
       ...(q.status ? { status: q.status } : {}),
+      ...(q.lobby ? { isLobby: q.lobby === 'true' } : {}),
       ...(q.q ? { name: { contains: q.q, mode: 'insensitive' } } : {}),
     };
     const [rows, total] = await this.prisma.$transaction([
@@ -377,6 +381,14 @@ export class TournamentsService {
 
   async create(user: AuthUser, dto: CreateTournamentDto) {
     const organizer = await requireOwnOrganizer(this.prisma, user.id);
+    if (dto.lobby) {
+      // Una sala es un único encuentro: siempre 2 participantes, eliminación directa (una final) y sin torneo
+      dto.maxParticipants = 2;
+      dto.format = 'SINGLE_ELIMINATION';
+      dto.groupCount = undefined;
+      dto.qualifiersPerGroup = undefined;
+      dto.competitionName = undefined;
+    }
     await this.validateDiscipline(dto.category, dto.sportId, dto.gameId);
     this.validateSchedule(dto.startsAt, dto.registrationDeadline, true);
     this.validateFormat(dto.format, dto.maxParticipants, dto.groupCount, dto.qualifiersPerGroup);
@@ -403,12 +415,15 @@ export class TournamentsService {
           competitionId = competition.id;
         }
 
-        const { competitionName: _c, draft, streamChannels: _s, ...data } = dto;
+        const { competitionName: _c, draft, streamChannels: _s, lobby, ...data } = dto;
         const tournament = await tx.tournament.create({
           data: {
             ...data,
             organizerId: organizer.id,
             competitionId,
+            isLobby: !!lobby,
+            // Las salas son encuentros sueltos: no puntúan en el ranking
+            ...(lobby ? { isRanked: false } : {}),
             slug: uniqueSlug(dto.name),
             status: draft ? 'DRAFT' : 'OPEN',
             sportId: dto.category === 'SPORT' ? dto.sportId : null,
@@ -423,7 +438,7 @@ export class TournamentsService {
           },
         });
         await this.audit.log(
-          { actorId: user.id, action: 'TOURNAMENT_CREATED', entityType: 'Tournament', entityId: tournament.id, after: tournament },
+          { actorId: user.id, action: lobby ? 'LOBBY_CREATED' : 'TOURNAMENT_CREATED', entityType: 'Tournament', entityId: tournament.id, after: tournament },
           tx,
         );
         return tournament;
@@ -437,6 +452,16 @@ export class TournamentsService {
     const current = await this.getManaged(user, id);
     if (current.status === 'FINISHED' || current.status === 'CANCELLED') {
       throw new BadRequestException('No se puede editar una partida finalizada o cancelada');
+    }
+    if (
+      current.isLobby &&
+      ((dto.maxParticipants !== undefined && dto.maxParticipants !== 2) ||
+        (dto.format !== undefined && dto.format !== 'SINGLE_ELIMINATION') ||
+        dto.groupCount ||
+        dto.qualifiersPerGroup ||
+        dto.competitionName)
+    ) {
+      throw new BadRequestException('Una sala es siempre un único encuentro entre 2 participantes, sin torneo');
     }
     const approved = await this.prisma.tournamentRegistration.count({ where: { tournamentId: id, status: 'APPROVED' } });
     const lockedAfterStart = current.status === 'IN_PROGRESS';

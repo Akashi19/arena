@@ -320,6 +320,7 @@ model User {
   notifications     Notification[]
   auditLogs         AuditLog[]
   notificationPrefs NotificationPreference[]
+  lobbyMessages     LobbyMessage[]
 
   managedPlayers         Player[]                 @relation("PlayerManager")
   ownedTeams             Team[]                   @relation("TeamOwner")
@@ -565,6 +566,8 @@ model Tournament {
   tier                   Int                @default(1) // nivel del torneo para ranking (1..5)
   isRanked               Boolean            @default(true) @map("is_ranked")
   isFeatured             Boolean            @default(false) @map("is_featured")
+  // Sala (lobby): partida de única vez entre 2 jugadores o 2 equipos, sin torneo, con chat entre participantes
+  isLobby                Boolean            @default(false) @map("is_lobby")
   // Cobro en línea de la cuota con la cuenta de Mercado Pago del organizador (si no, la cuota es informativa)
   collectOnline          Boolean            @default(false) @map("collect_online")
   cancelledReason        String?            @map("cancelled_reason")
@@ -589,8 +592,10 @@ model Tournament {
   ratings       OrganizerRating[]
   incidents     OrganizerIncident[]
   rankingEvents RankingEvent[]
+  lobbyMessages LobbyMessage[]
 
   @@index([status, startsAt])
+  @@index([isLobby, status])
   @@index([organizerId, status])
   @@index([category, sportId])
   @@index([category, gameId])
@@ -1817,4 +1822,19 @@ model OrganizerPayout {
 
   @@index([organizerId, paidAt])
   @@map("organizer_payouts")
+}
+
+/// Chat de una sala: solo lo leen y escriben el equipo organizador y los participantes aprobados.
+model LobbyMessage {
+  id           String   @id @default(uuid()) @db.Uuid
+  tournamentId String   @map("tournament_id") @db.Uuid
+  userId       String   @map("user_id") @db.Uuid
+  body         String   @db.VarChar(500)
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  tournament Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tournamentId, createdAt])
+  @@map("lobby_messages")
 }

@@ -7,7 +7,7 @@ import { COUNTRIES, FORMAT_LABEL } from '@/lib/format';
 import type { Discipline } from '@/lib/types';
 
 /** Filtros del listado: actualizan la URL (compartible) y los resultados sin recargar la página. */
-export function TournamentFilters({ sports, games }: { sports: Discipline[]; games: Discipline[] }) {
+export function TournamentFilters({ sports, games, lobby = false }: { sports: Discipline[]; games: Discipline[]; lobby?: boolean }) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -116,7 +116,7 @@ export function TournamentFilters({ sports, games }: { sports: Discipline[]; gam
           ['INDIVIDUAL', 'Individual'],
           ['TEAM', 'Por equipos'],
         ])}
-        {select('format', 'Formato', Object.entries(FORMAT_LABEL))}
+        {!lobby && select('format', 'Formato', Object.entries(FORMAT_LABEL))}
         {select('online', 'Lugar', [
           ['true', 'Online'],
           ['false', 'Presencial'],
