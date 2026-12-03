@@ -144,7 +144,7 @@ export function LobbyChatPanel({ lobbyId, token, me, initial }: { lobbyId: strin
           </button>
         </form>
       ) : (
-        <p className="border-t border-line p-3 text-center text-xs text-muted">La sala fue cancelada: el chat es de solo lectura.</p>
+        <p className="border-t border-line p-3 text-center text-xs text-muted">La sala está cerrada: el chat es de solo lectura.</p>
       )}
       {error && <p className="px-3 pb-3 text-xs text-danger" role="alert">{error}</p>}
     </section>

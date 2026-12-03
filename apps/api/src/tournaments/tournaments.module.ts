@@ -3,7 +3,11 @@ import {
   Controller,
   Delete,
   Get,
+  Injectable,
+  Logger,
   Module,
+  OnModuleDestroy,
+  OnModuleInit,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -20,6 +24,7 @@ import { AuthUser, CurrentUser, Public, Roles } from '../common/decorators/auth.
 import { MAX_IMAGE_BYTES } from '../storage/storage.service.js';
 import { TournamentsService } from './tournaments.service.js';
 import { MatchesModule } from '../matches/matches.js';
+import { env } from '../config/env.js';
 import {
   CancelTournamentDto,
   ChangeStatusDto,
@@ -143,5 +148,30 @@ export class TournamentsController {
   }
 }
 
-@Module({ imports: [MatchesModule, RegistrationPaymentsModule], controllers: [TournamentsController], providers: [TournamentsService], exports: [TournamentsService] })
+const LOBBY_CLOSE_SCAN_MS = 60_000;
+
+/** Revisa cada minuto las salas cuyo tiempo límite venció y las cierra. */
+@Injectable()
+export class LobbyCloserService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(LobbyCloserService.name);
+  private timer?: ReturnType<typeof setInterval>;
+
+  constructor(private readonly tournaments: TournamentsService) {}
+
+  onModuleInit() {
+    if (env.isTest) return;
+    this.timer = setInterval(() => void this.tournaments.closeExpiredLobbies().catch((e) => this.logger.error(e)), LOBBY_CLOSE_SCAN_MS);
+  }
+
+  onModuleDestroy() {
+    if (this.timer) clearInterval(this.timer);
+  }
+}
+
+@Module({
+  imports: [MatchesModule, RegistrationPaymentsModule],
+  controllers: [TournamentsController],
+  providers: [TournamentsService, LobbyCloserService],
+  exports: [TournamentsService],
+})
 export class TournamentsModule {}

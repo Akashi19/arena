@@ -14,6 +14,7 @@ const ITEMS = [
   { href: '/admin/rankings', label: 'Rankings' },
   { href: '/admin/suscripciones', label: 'Suscripciones' },
   { href: '/admin/liquidaciones', label: 'Liquidaciones' },
+  { href: '/admin/ajustes', label: 'Ajustes' },
 ];
 
 export function AdminNav() {

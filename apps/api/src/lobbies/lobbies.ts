@@ -40,6 +40,10 @@ const messageSelect = {
 
 type Role = 'ORGANIZER' | 'PARTICIPANT' | 'ADMIN';
 
+/** La sala admite mensajes hasta que se finaliza, se cancela o vence su tiempo límite. */
+const isOpen = (l: { status: string; lobbyClosesAt: Date | null }) =>
+  l.status !== 'CANCELLED' && l.status !== 'FINISHED' && (!l.lobbyClosesAt || l.lobbyClosesAt.getTime() > Date.now());
+
 /**
  * Chat de las salas (lobbies). Es privado: solo el equipo del organizador, los participantes aprobados
  * (en salas por equipos, todos los integrantes actuales) y SUPERADMIN. La sala de socket `lobby:{id}`
@@ -68,7 +72,7 @@ export class LobbyChatService implements OnModuleInit {
   async access(user: AuthUser, lobbyId: string) {
     const lobby = await this.prisma.tournament.findUnique({
       where: { id: lobbyId },
-      select: { id: true, isLobby: true, status: true, organizerId: true },
+      select: { id: true, isLobby: true, status: true, organizerId: true, lobbyClosesAt: true },
     });
     if (!lobby || !lobby.isLobby) throw new NotFoundException('Sala no encontrada');
     const staff = await this.prisma.organizerMember.findUnique({
@@ -122,14 +126,14 @@ export class LobbyChatService implements OnModuleInit {
     ]);
     return {
       role,
-      canPost: lobby.status !== 'CANCELLED',
+      canPost: isOpen(lobby),
       messages: rows.reverse().map((m) => this.toMessage(m, staff)),
     };
   }
 
   async post(user: AuthUser, lobbyId: string, dto: LobbyMessageDto) {
     const { lobby } = await this.access(user, lobbyId);
-    if (lobby.status === 'CANCELLED') throw new BadRequestException('La sala fue cancelada: el chat es de solo lectura');
+    if (!isOpen(lobby)) throw new BadRequestException('La sala está cerrada: el chat es de solo lectura');
     const created = await this.prisma.lobbyMessage.create({
       data: { tournamentId: lobby.id, userId: user.id, body: dto.body },
       select: messageSelect,

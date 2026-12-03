@@ -568,6 +568,8 @@ model Tournament {
   isFeatured             Boolean            @default(false) @map("is_featured")
   // Sala (lobby): partida de única vez entre 2 jugadores o 2 equipos, sin torneo, con chat entre participantes
   isLobby                Boolean            @default(false) @map("is_lobby")
+  // Hora en que la sala se cierra sola: inicio + tiempo límite configurado por el administrador (1 vs 1 / equipos)
+  lobbyClosesAt          DateTime?          @map("lobby_closes_at")
   // Cobro en línea de la cuota con la cuenta de Mercado Pago del organizador (si no, la cuota es informativa)
   collectOnline          Boolean            @default(false) @map("collect_online")
   cancelledReason        String?            @map("cancelled_reason")
@@ -595,7 +597,7 @@ model Tournament {
   lobbyMessages LobbyMessage[]
 
   @@index([status, startsAt])
-  @@index([isLobby, status])
+  @@index([isLobby, status, lobbyClosesAt])
   @@index([organizerId, status])
   @@index([category, sportId])
   @@index([category, gameId])
@@ -1837,4 +1839,16 @@ model LobbyMessage {
 
   @@index([tournamentId, createdAt])
   @@map("lobby_messages")
+}
+
+// Ajustes globales de la plataforma editables por SUPERADMIN (fila única "default")
+model PlatformSetting {
+  id                     String   @id @default("default")
+  // Tiempo límite de las salas desde la hora de inicio, en minutos
+  lobbyIndividualMinutes Int      @default(30) @map("lobby_individual_minutes")
+  lobbyTeamMinutes       Int      @default(90) @map("lobby_team_minutes")
+  updatedById            String?  @map("updated_by_id") @db.Uuid
+  updatedAt              DateTime @updatedAt @map("updated_at")
+
+  @@map("platform_settings")
 }

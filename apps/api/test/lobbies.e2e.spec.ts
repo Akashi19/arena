@@ -11,6 +11,7 @@ import { AppModule } from '../src/app.module.js';
 import { configureApp } from '../src/app.setup.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { RealtimeGateway } from '../src/realtime/realtime.gateway.js';
+import { TournamentsService } from '../src/tournaments/tournaments.service.js';
 
 let app: NestExpressApplication;
 let http: ReturnType<typeof request>;
@@ -167,5 +168,91 @@ describe('Salas (lobbies)', () => {
       .expect(201);
     expect(t.body.isLobby).toBe(false);
     await http.get(`/api/tournaments/${t.body.id}/chat`).set(org.auth).expect(404);
+  });
+
+  it('el administrador configura el tiempo límite por modalidad y cada sala guarda su hora de cierre', async () => {
+    const login = await http.post('/api/auth/login').send({ identifier: 'superadmin', password: 'Arena2026demo' }).expect(200);
+    const admin = { authorization: `Bearer ${login.body.accessToken}` };
+    const org = await register('limitorg');
+    await http.patch('/api/admin/settings').set(org.auth).send({ lobbyIndividualMinutes: 45 }).expect(403);
+    await http.patch('/api/admin/settings').set(admin).send({ lobbyIndividualMinutes: 2 }).expect(400);
+    try {
+      await http.patch('/api/admin/settings').set(admin).send({ lobbyIndividualMinutes: 45, lobbyTeamMinutes: 90 }).expect(200);
+      expect((await http.get('/api/settings/lobbies').expect(200)).body).toEqual({ individualMinutes: 45, teamMinutes: 90 });
+
+      const solo = await http.post('/api/tournaments').set(org.auth).send(lobbyPayload()).expect(201);
+      const team = await http.post('/api/tournaments').set(org.auth).send(lobbyPayload({ mode: 'TEAM' })).expect(201);
+      const minutes = (t: { startsAt: string; lobbyClosesAt: string }) => (Date.parse(t.lobbyClosesAt) - Date.parse(t.startsAt)) / 60_000;
+      expect(minutes(solo.body)).toBe(45);
+      expect(minutes(team.body)).toBe(90);
+
+      // Al mover la hora de inicio, la hora de cierre se recalcula
+      const later = new Date(Date.parse(solo.body.startsAt) + 3600e3);
+      const moved = await http.patch(`/api/tournaments/${solo.body.id}`).set(org.auth).send({ startsAt: later.toISOString() }).expect(200);
+      expect(minutes(moved.body)).toBe(45);
+      expect((await http.get(`/api/tournaments/${solo.body.slug}`).expect(200)).body.lobbyClosesAt).toBe(moved.body.lobbyClosesAt);
+
+      // Los torneos no tienen tiempo límite
+      const other = await register('limitorg2');
+      const t = await http.post('/api/tournaments').set(other.auth).send({ ...lobbyPayload(), lobby: false, maxParticipants: 8, format: 'SINGLE_ELIMINATION' }).expect(201);
+      expect(t.body.lobbyClosesAt).toBeNull();
+    } finally {
+      await http.patch('/api/admin/settings').set(admin).send({ lobbyIndividualMinutes: 30, lobbyTeamMinutes: 90 }).expect(200);
+    }
+  });
+
+  it('al vencer el tiempo límite la sala se cierra: con resultado queda finalizada, sin resultado se cancela', async () => {
+    const prisma = app.get(PrismaService);
+    const service = app.get(TournamentsService);
+    const org = await register('closeorg');
+
+    async function readyLobby() {
+      const id = (await http.post('/api/tournaments').set(org.auth).send(lobbyPayload()).expect(201)).body.id as string;
+      for (const name of ['closep1', 'closep2']) {
+        const p = await register(name, false);
+        const reg = await http.post(`/api/tournaments/${id}/registrations`).set(p.auth).send({ acceptRules: true }).expect(201);
+        await http.patch(`/api/registrations/${reg.body.id}`).set(org.auth).send({ status: 'APPROVED' }).expect(200);
+      }
+      return id;
+    }
+    const expire = (id: string) =>
+      prisma.tournament.update({ where: { id }, data: { registrationDeadline: new Date(Date.now() - 2 * 3600e3), startsAt: new Date(Date.now() - 31 * 60_000), lobbyClosesAt: new Date(Date.now() - 60_000) } });
+
+    // 1) En curso con resultado → finalizada
+    const played = await readyLobby();
+    await http.patch(`/api/tournaments/${played}/status`).set(org.auth).send({ status: 'IN_PROGRESS' }).expect(200);
+    await http.post(`/api/tournaments/${played}/fixture`).set(org.auth).send({}).expect(201);
+    const fx = await http.get(`/api/tournaments/${played}/fixture`).expect(200);
+    await http.post(`/api/matches/${fx.body.matches[0].id}/result`).set(org.auth).send({ score1: 1, score2: 0 }).expect(201);
+    // 2) En curso sin resultado → cancelada
+    const unplayed = await readyLobby();
+    await http.patch(`/api/tournaments/${unplayed}/status`).set(org.auth).send({ status: 'IN_PROGRESS' }).expect(200);
+    await http.post(`/api/tournaments/${unplayed}/fixture`).set(org.auth).send({}).expect(201);
+    // 3) Nunca empezó → cancelada
+    const org2 = await register('closeorg2');
+    const idle = (await http.post('/api/tournaments').set(org2.auth).send(lobbyPayload()).expect(201)).body.id as string;
+    // 4) Todavía en tiempo → sigue abierta
+    const onTime = (await http.post('/api/tournaments').set(org2.auth).send(lobbyPayload()).expect(201)).body.id as string;
+
+    for (const id of [played, unplayed, idle]) await expire(id);
+    expect(await service.closeExpiredLobbies()).toBeGreaterThanOrEqual(3);
+
+    const state = async (id: string) =>
+      prisma.tournament.findUniqueOrThrow({ where: { id }, select: { status: true, cancelledReason: true, cancellationJustified: true } });
+    expect(await state(played)).toMatchObject({ status: 'FINISHED', cancelledReason: null });
+    for (const id of [unplayed, idle]) {
+      const s = await state(id);
+      expect(s).toMatchObject({ status: 'CANCELLED', cancellationJustified: true });
+      expect(s.cancelledReason).toContain('tiempo límite');
+    }
+    expect((await state(onTime)).status).toBe('OPEN');
+
+    // Una sala cerrada (incluso finalizada) deja el chat en solo lectura
+    const chat = await http.get(`/api/tournaments/${played}/chat`).set(org.auth).expect(200);
+    expect(chat.body.canPost).toBe(false);
+    await http.post(`/api/tournaments/${played}/chat`).set(org.auth).send({ body: 'tarde' }).expect(400);
+    // Idempotente: una segunda pasada no vuelve a cerrar las mismas salas
+    await service.closeExpiredLobbies();
+    expect((await state(played)).status).toBe('FINISHED');
   });
 });

@@ -930,6 +930,19 @@ export async function reviewCancellationAction(_: ActionState, fd: FormData): Pr
   }
 }
 
+export async function updatePlatformSettingsAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  try {
+    await api('/admin/settings', {
+      method: 'PATCH',
+      body: { lobbyIndividualMinutes: num(fd, 'lobbyIndividualMinutes'), lobbyTeamMinutes: num(fd, 'lobbyTeamMinutes') },
+    });
+    revalidatePath('/admin/ajustes');
+    return { ok: true, message: 'Ajustes guardados. Aplican a las salas nuevas y a las que cambien su hora de inicio.' };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
 // ============================================================================ Notificaciones
 
 export async function markAllReadAction() {

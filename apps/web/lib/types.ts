@@ -99,6 +99,8 @@ export interface Participant {
 
 export interface TournamentDetail extends TournamentCard {
   rules: string | null;
+  /** Salas: hora en que se cierran solas (inicio + tiempo límite de su modalidad) */
+  lobbyClosesAt?: string | null;
   refundPolicy: string | null;
   /** Canales oficiales de transmisión del torneo (URLs validadas por la API) */
   streamChannels: { platform: string; url: string }[];
@@ -1140,6 +1142,18 @@ export interface LobbyMessage {
   body: string;
   createdAt: string;
   author: { id: string; username: string; avatarUrl: string | null; isOrganizer: boolean };
+}
+
+/** Tiempo límite de las salas desde la hora de inicio, en minutos (configurable por SUPERADMIN) */
+export interface LobbyLimits {
+  individualMinutes: number;
+  teamMinutes: number;
+}
+
+export interface PlatformSettings {
+  lobbyIndividualMinutes: number;
+  lobbyTeamMinutes: number;
+  updatedAt: string;
 }
 
 export interface LobbyChat {

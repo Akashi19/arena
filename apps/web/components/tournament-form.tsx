@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { createTournamentAction, updateTournamentAction } from '@/app/actions';
 import { COUNTRIES, CURRENCIES, FORMAT_LABEL, LEVEL_LABEL, PLATFORM_LABEL, toLocalInput, TRANSFER_FEE_PERCENT } from '@/lib/format';
-import type { Discipline, TournamentDetail } from '@/lib/types';
+import type { Discipline, LobbyLimits, TournamentDetail } from '@/lib/types';
 import { FormMessage, ImageField, SubmitButton, TzOffsetInput, usePersistentAction } from './forms';
 import { LobbyTerms } from './lobby-terms';
 
@@ -17,12 +17,14 @@ interface Props {
   collect: { canCollect: boolean; feePercent: number; transferFeePercent?: number; collectionMode?: 'ORGANIZER_ACCOUNT' | 'PLATFORM' | null };
   /** Sala (lobby): un único encuentro entre 2 jugadores o 2 equipos, sin torneo ni formato */
   lobby?: boolean;
+  /** Tiempo límite vigente de las salas (lo configura el administrador) */
+  lobbyLimits?: LobbyLimits;
 }
 
 const CHANNEL_PLACEHOLDERS = ['https://www.twitch.tv/tu-canal', 'https://www.youtube.com/@tu-canal', 'https://www.tiktok.com/@tu-canal', 'https://www.facebook.com/tu-pagina'];
 
 /** Formulario de creación/edición de partidas. Toda validación definitiva ocurre en la API. */
-export function TournamentForm({ sports, games, maxParticipantsLimit, initial, collect, lobby: lobbyProp }: Props) {
+export function TournamentForm({ sports, games, maxParticipantsLimit, initial, collect, lobby: lobbyProp, lobbyLimits }: Props) {
   const editing = !!initial;
   const lobby = initial ? !!initial.isLobby : !!lobbyProp;
   const noun = lobby ? 'sala' : 'partida';
@@ -286,7 +288,7 @@ export function TournamentForm({ sports, games, maxParticipantsLimit, initial, c
             </select>
           </label>
         </div>
-        {lobby && <LobbyTerms paid={paid} className="mt-4" />}
+        {lobby && <LobbyTerms paid={paid} limits={lobbyLimits} className="mt-4" />}
         {paid &&
           (collect.canCollect ? (
             <p className="mt-4 rounded-xl border border-line bg-surface-2/40 p-3 text-xs text-muted">

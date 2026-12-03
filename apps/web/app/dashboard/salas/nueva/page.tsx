@@ -4,9 +4,9 @@ import { MessagesSquare, Sparkles, Swords, Users } from 'lucide-react';
 import { gamesWithRanks } from '@/lib/catalog';
 import { api } from '@/lib/api';
 import { requireOrganizer } from '@/lib/session';
-import type { Discipline, PaymentAccountInfo } from '@/lib/types';
+import type { Discipline, LobbyLimits, PaymentAccountInfo } from '@/lib/types';
 import { TournamentForm } from '@/components/tournament-form';
-import { LobbyTerms } from '@/components/lobby-terms';
+import { DEFAULT_LOBBY_LIMITS, LobbyTerms } from '@/components/lobby-terms';
 
 export const metadata: Metadata = { title: 'Crear sala' };
 
@@ -18,11 +18,12 @@ interface Usage {
 /** Sala (lobby): un único encuentro entre 2 jugadores o 2 equipos, sin torneo, con cuota opcional y chat privado. */
 export default async function NewLobbyPage() {
   await requireOrganizer('/dashboard/salas/nueva');
-  const [sports, games, sub, collect] = await Promise.all([
+  const [sports, games, sub, collect, limits] = await Promise.all([
     api<Discipline[]>('/sports', { auth: false }),
     gamesWithRanks(),
     api<Usage>('/me/subscription'),
     api<PaymentAccountInfo>('/me/payment-account'),
+    api<LobbyLimits>('/settings/lobbies', { auth: false }).catch(() => DEFAULT_LOBBY_LIMITS),
   ]);
   const { used, limit } = sub.usage.activeTournaments;
   const atLimit = limit !== null && used >= limit;
@@ -46,7 +47,7 @@ export default async function NewLobbyPage() {
           <MessagesSquare className="mt-0.5 size-4 shrink-0 text-neon" /> Chat privado entre los participantes confirmados y tú.
         </li>
       </ul>
-      <LobbyTerms />
+      <LobbyTerms limits={limits} />
       {atLimit && (
         <div className="flex items-start gap-3 rounded-2xl border border-amber/50 bg-amber/10 p-4 text-sm text-amber">
           <Sparkles className="mt-0.5 size-5 shrink-0" />
@@ -56,7 +57,7 @@ export default async function NewLobbyPage() {
           </p>
         </div>
       )}
-      <TournamentForm sports={sports} games={games} maxParticipantsLimit={sub.usage.participantsPerTournament.limit} collect={collect} lobby />
+      <TournamentForm sports={sports} games={games} maxParticipantsLimit={sub.usage.participantsPerTournament.limit} collect={collect} lobby lobbyLimits={limits} />
     </div>
   );
 }

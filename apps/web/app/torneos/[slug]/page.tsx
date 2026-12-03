@@ -4,7 +4,7 @@ import { notFound } from 'next/navigation';
 import { CalendarClock, CalendarDays, Crown, Gamepad2, Gift, MapPin, Medal, MessagesSquare, Settings, Star, Swords, Trophy, Users, Wifi } from 'lucide-react';
 import { api, apiOrNull } from '@/lib/api';
 import { getMe, getSocketToken } from '@/lib/session';
-import type { Fixture, LobbyChat, Team, TournamentDetail, TournamentFeedback, TournamentStreams } from '@/lib/types';
+import type { Fixture, LobbyChat, LobbyLimits, Team, TournamentDetail, TournamentFeedback, TournamentStreams } from '@/lib/types';
 import {
   COUNTRIES,
   flag,
@@ -28,7 +28,8 @@ import { FeedbackPanel } from '@/components/feedback-panel';
 import { TournamentStreamsList } from '@/components/tournament-streams';
 import { ChannelLinks } from '@/components/stream';
 import { LobbyChatPanel } from '@/components/lobby-chat';
-import { LobbyTerms } from '@/components/lobby-terms';
+import { DEFAULT_LOBBY_LIMITS, LobbyTerms } from '@/components/lobby-terms';
+import { LobbyCountdown } from '@/components/lobby-countdown';
 
 type Props = { params: Promise<{ slug: string }> };
 
@@ -49,7 +50,7 @@ export default async function TournamentPage({ params }: Props) {
   const t = await apiOrNull<TournamentDetail>(`/tournaments/${encodeURIComponent(slug)}`);
   if (!t) notFound();
   const started = t.status === 'IN_PROGRESS' || t.status === 'FINISHED' || t.status === 'CANCELLED';
-  const [teams, fixture, feedback, streams, chat, socketToken] = await Promise.all([
+  const [teams, fixture, feedback, streams, chat, socketToken, lobbyLimits] = await Promise.all([
     me && t.mode === 'TEAM' ? api<Team[]>('/me/teams').catch(() => []) : Promise.resolve([] as Team[]),
     t.status === 'IN_PROGRESS' || t.status === 'FINISHED' ? apiOrNull<Fixture>(`/tournaments/${t.id}/fixture`) : Promise.resolve(null),
     me && started && !t.viewer?.canManage ? apiOrNull<TournamentFeedback>(`/tournaments/${t.id}/feedback`) : Promise.resolve(null),
@@ -57,6 +58,7 @@ export default async function TournamentPage({ params }: Props) {
     // Chat privado de la sala: la API responde 403 a quien no es participante aprobado ni organizador
     me && t.isLobby ? api<LobbyChat>(`/tournaments/${t.id}/chat`).catch(() => null) : Promise.resolve(null),
     me && t.isLobby ? getSocketToken() : Promise.resolve(null),
+    t.isLobby ? api<LobbyLimits>('/settings/lobbies', { auth: false }).catch(() => DEFAULT_LOBBY_LIMITS) : Promise.resolve(DEFAULT_LOBBY_LIMITS),
   ]);
   const showFeedback = !!feedback && (feedback.canRate || !!feedback.rating || feedback.canReportIncident);
   const ownedTeams = teams.filter((team) => team.ownerId === me?.id || team.captainId === me?.player?.id);
@@ -116,6 +118,13 @@ export default async function TournamentPage({ params }: Props) {
         </div>
       </section>
 
+      {t.isLobby && t.lobbyClosesAt && (
+        <LobbyCountdown
+          closesAt={t.lobbyClosesAt}
+          status={t.status}
+          minutes={Math.round((Date.parse(t.lobbyClosesAt) - Date.parse(t.startsAt)) / 60_000)}
+        />
+      )}
       {t.status === 'CANCELLED' && (
         <div className="rounded-2xl border border-danger/50 bg-danger/10 p-4 text-sm text-danger">
           Esta {t.isLobby ? 'sala' : 'partida'} fue cancelada. {t.cancelledReason && <>Motivo: {t.cancelledReason}</>}
@@ -162,7 +171,7 @@ export default async function TournamentPage({ params }: Props) {
             )}
           </section>
 
-          {t.isLobby && <LobbyTerms paid={Number(t.entryFee) > 0} />}
+          {t.isLobby && <LobbyTerms paid={Number(t.entryFee) > 0} limits={lobbyLimits} mode={t.mode} />}
           {t.isLobby &&
             (chat && me ? (
               <LobbyChatPanel lobbyId={t.id} token={socketToken} me={me.username} initial={chat} />

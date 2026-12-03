@@ -3,6 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -16,6 +17,7 @@ import { refreshPlayerStats, tournamentPlayerIds } from '../players/stats.js';
 import { ReputationService } from '../trust/reputation.js';
 import { RankingEngineService } from '../rankings/rankings.js';
 import { RegistrationPaymentsService } from '../payments/registration-payments.js';
+import { PlatformSettingsService } from '../settings/settings.js';
 import { parseStreamUrl, StreamUrlError } from '../streams/platforms.js';
 import type { AuthUser } from '../common/decorators/auth.decorators.js';
 import { organizerPublicSelect, paginate, slugify, uniqueSlug } from '../common/utils/index.js';
@@ -84,6 +86,8 @@ const ALLOWED_TRANSITIONS: Record<TournamentStatus, TournamentStatus[]> = {
 
 @Injectable()
 export class TournamentsService {
+  private readonly logger = new Logger(TournamentsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
@@ -95,6 +99,7 @@ export class TournamentsService {
     private readonly reputation: ReputationService,
     private readonly rankings: RankingEngineService,
     private readonly payments: RegistrationPaymentsService,
+    private readonly settings: PlatformSettingsService,
   ) {}
 
   // =========================================================================== Consulta pública
@@ -231,6 +236,7 @@ export class TournamentsService {
         refundPolicy: true,
         streamChannels: true,
         endsAt: true,
+        lobbyClosesAt: true,
         groupCount: true,
         qualifiersPerGroup: true,
         minLevel: true,
@@ -422,6 +428,8 @@ export class TournamentsService {
             organizerId: organizer.id,
             competitionId,
             isLobby: !!lobby,
+            // La sala se cierra sola al cumplirse el tiempo límite de su modalidad (configurable por el administrador)
+            lobbyClosesAt: lobby ? await this.settings.lobbyClosesAt(dto.startsAt, dto.mode) : null,
             // Las salas son encuentros sueltos: no puntúan en el ranking
             ...(lobby ? { isRanked: false } : {}),
             slug: uniqueSlug(dto.name),
@@ -543,6 +551,9 @@ export class TournamentsService {
         gameId: category === 'ESPORT' ? gameId : null,
         minRankId,
         maxRankId,
+        ...(current.isLobby && (dto.startsAt || dto.mode)
+          ? { lobbyClosesAt: await this.settings.lobbyClosesAt(startsAt, dto.mode ?? current.mode) }
+          : {}),
       },
     });
     await this.audit.log({
@@ -1088,6 +1099,100 @@ export class TournamentsService {
     }
     this.realtime.emitToTournament(id, 'tournament:status', { id, status: t.status });
     return { mvpPlayerId: next };
+  }
+
+  // =========================================================================== Cierre automático de salas
+
+  /** Cierra las salas cuyo tiempo límite ya venció. Devuelve cuántas cerró. */
+  async closeExpiredLobbies(now = new Date()) {
+    const due = await this.prisma.tournament.findMany({
+      where: { isLobby: true, status: { in: ['DRAFT', 'OPEN', 'IN_PROGRESS'] }, lobbyClosesAt: { lte: now } },
+      select: { id: true },
+      orderBy: { lobbyClosesAt: 'asc' },
+      take: 50,
+    });
+    let closed = 0;
+    for (const { id } of due) {
+      try {
+        if (await this.closeLobby(id)) closed++;
+      } catch (e) {
+        this.logger.error(`No se pudo cerrar la sala ${id}: ${String(e)}`);
+      }
+    }
+    return closed;
+  }
+
+  /**
+   * Cierra una sala vencida. Si estaba en curso y su encuentro tiene resultado, queda finalizada con ese
+   * resultado; si no (no empezó o nadie registró el resultado), queda cancelada por tiempo agotado.
+   * La cancelación por tiempo es justificada: no afecta la reputación del organizador.
+   */
+  private async closeLobby(id: string) {
+    const current = await this.prisma.tournament.findUnique({ where: { id } });
+    if (!current?.isLobby || !current.lobbyClosesAt || !['DRAFT', 'OPEN', 'IN_PROGRESS'].includes(current.status)) return false;
+    const minutes = Math.round((current.lobbyClosesAt.getTime() - current.startsAt.getTime()) / 60_000);
+    const link = `/torneos/${current.slug}`;
+
+    if (current.status === 'IN_PROGRESS') {
+      let finished = false;
+      try {
+        await this.prisma.$transaction(
+          async (tx) => {
+            await this.matches.finalize(tx, current);
+            const { count } = await tx.tournament.updateMany({ where: { id, status: 'IN_PROGRESS' }, data: { status: 'FINISHED', endsAt: new Date() } });
+            if (!count) throw new ConflictException('La sala cambió de estado');
+            await refreshPlayerStats(tx, await tournamentPlayerIds(tx, id));
+          },
+          { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30_000 },
+        );
+        finished = true;
+      } catch (e) {
+        // Sin resultado registrado: se cancela más abajo. Cualquier otro error se reintenta en el próximo ciclo.
+        if (!(e instanceof BadRequestException)) throw e;
+      }
+      if (finished) {
+        await this.audit.log({
+          action: 'LOBBY_CLOSED',
+          entityType: 'Tournament',
+          entityId: id,
+          before: { status: current.status },
+          after: { status: 'FINISHED' },
+          reason: `Tiempo límite de ${minutes} min cumplido`,
+        });
+        await this.notifyParticipants(id, {
+          type: 'TOURNAMENT_STATUS',
+          title: `Sala cerrada: ${current.name}`,
+          body: `Se cumplió el tiempo límite de ${minutes} minutos. La sala se cerró con el resultado registrado.`,
+          link,
+        });
+        await this.reputation.recalculateSafe(current.organizerId, 'Partida finalizada');
+        await this.rankings.processTournament(id);
+        this.realtime.emitToTournament(id, 'tournament:status', { id, status: 'FINISHED' });
+        return true;
+      }
+    }
+
+    const reason = `Se agotó el tiempo límite de la sala (${minutes} min) sin un resultado registrado`;
+    const { count } = await this.prisma.tournament.updateMany({
+      where: { id, status: current.status },
+      data: { status: 'CANCELLED', cancelledReason: reason, cancellationJustified: true },
+    });
+    if (!count) return false;
+    await this.audit.log({
+      action: 'LOBBY_CLOSED',
+      entityType: 'Tournament',
+      entityId: id,
+      before: { status: current.status },
+      after: { status: 'CANCELLED' },
+      reason,
+    });
+    await this.notifyParticipants(
+      id,
+      { type: 'TOURNAMENT_CANCELLED', title: `Sala cerrada: ${current.name}`, body: reason, link },
+      ['APPROVED', 'PENDING'],
+    );
+    this.realtime.emitToTournament(id, 'tournament:status', { id, status: 'CANCELLED' });
+    return true;
   }
 
   private async notifyParticipants(
