@@ -420,11 +420,10 @@ export interface PlayerComparison {
   leaders: Partial<Record<'level' | 'rank' | 'matchesPlayed' | 'wins' | 'winRate' | 'tournamentsWon', string[]>>;
 }
 
+/** Victorias oficiales (por videojuego) necesarias para cada nivel */
 export interface LevelThreshold {
   level: CompetitiveLevel;
-  matches: number;
-  winRate: number;
-  titles: number;
+  wins: number;
 }
 
 export interface TeamInvitation {
@@ -1153,6 +1152,10 @@ export interface LobbyLimits {
 export interface PlatformSettings {
   lobbyIndividualMinutes: number;
   lobbyTeamMinutes: number;
+  levelIntermediateWins: number;
+  levelAdvancedWins: number;
+  levelExpertWins: number;
+  levelProfessionalWins: number;
   updatedAt: string;
 }
 

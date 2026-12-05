@@ -82,27 +82,28 @@ async function playTournament(org: Awaited<ReturnType<typeof register>>, id: str
 }
 
 describe('Perfiles gamer', () => {
-  it('valida plataforma, rango y duplicados; registra el historial de nivel', async () => {
+  it('valida plataforma, rango y duplicados; el jugador no elige su nivel', async () => {
     const p = await register('gamer');
-    const base = { gameId: valorant.id, gamerTag: `Ace#${run}`, competitiveLevel: 'INTERMEDIATE' };
+    const base = { gameId: valorant.id, gamerTag: `Ace#${run}` };
+    await http.post('/api/me/games').set(p.auth).send({ ...base, platform: 'PC', competitiveLevel: 'EXPERT' }).expect(400);
     await http.post('/api/me/games').set(p.auth).send({ ...base, platform: 'MOBILE' }).expect(400);
     await http.post('/api/me/games').set(p.auth).send({ ...base, platform: 'PC', gameRankId: efootballRank.id }).expect(400);
     const created = await http.post('/api/me/games').set(p.auth).send({ ...base, platform: 'PC' }).expect(201);
     expect(created.body.isPrimary).toBe(true); // el primero es el principal
     await http.post('/api/me/games').set(p.auth).send({ ...base, platform: 'PC' }).expect(409);
 
-    await http.patch(`/api/me/games/${created.body.id}`).set(p.auth).send({ competitiveLevel: 'EXPERT' }).expect(200);
+    expect(created.body.competitiveLevel).toBe('BEGINNER'); // todos empiezan como Principiante
+    await http.patch(`/api/me/games/${created.body.id}`).set(p.auth).send({ competitiveLevel: 'EXPERT' }).expect(400);
     const player = await prisma.player.findFirstOrThrow({ where: { user: { username: p.username } } });
     const history = await prisma.playerGameHistory.findMany({ where: { playerId: player.id }, orderBy: { recordedAt: 'asc' } });
-    expect(history.map((h) => h.newLevel)).toEqual(['INTERMEDIATE', 'EXPERT']);
-    expect(history[1].previousLevel).toBe('INTERMEDIATE');
+    expect(history.map((h) => h.newLevel)).toEqual(['BEGINNER']);
 
     // Otro jugador no puede editar este perfil
     const other = await register('other');
-    await http.patch(`/api/me/games/${created.body.id}`).set(other.auth).send({ competitiveLevel: 'BEGINNER' }).expect(404);
+    await http.patch(`/api/me/games/${created.body.id}`).set(other.auth).send({ gamerTag: 'Robado#1' }).expect(404);
 
     // Búsqueda por gamertag y nivel
-    const found = await http.get('/api/players').query({ q: `Ace#${run}`, game: valorant.id, level: 'EXPERT' }).expect(200);
+    const found = await http.get('/api/players').query({ q: `Ace#${run}`, game: valorant.id, level: 'BEGINNER' }).expect(200);
     expect(found.body.items.map((i: { username: string }) => i.username)).toEqual([p.username]);
 
     // Retirar el juego lo saca de la búsqueda, pero puede volver a agregarse

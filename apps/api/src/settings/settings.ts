@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Global, Injectable, Module, Patch } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Global, Injectable, Module, Patch } from '@nestjs/common';
 import { ApiBearerAuth, ApiProperty, ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsInt, IsOptional, Max, Min } from 'class-validator';
@@ -6,6 +6,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { AuthUser, CurrentUser, Public, Roles } from '../common/decorators/auth.decorators.js';
 import type { TournamentMode } from '../generated/prisma/client.js';
+import { levelCriteria, levelWinThresholds, syncPlayerLevels } from '../players/levels.js';
 
 const ID = 'default';
 /** Límites razonables para el tiempo de una sala: de 5 minutos a 24 horas. */
@@ -28,9 +29,43 @@ export class UpdatePlatformSettingsDto {
   @Min(LOBBY_MINUTES_MIN)
   @Max(LOBBY_MINUTES_MAX)
   lobbyTeamMinutes?: number;
+
+  @ApiProperty({ required: false, minimum: 1, maximum: 100000, description: 'Victorias para pasar a Intermedio' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100000)
+  levelIntermediateWins?: number;
+
+  @ApiProperty({ required: false, minimum: 1, maximum: 100000, description: 'Victorias para pasar a Avanzado' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100000)
+  levelAdvancedWins?: number;
+
+  @ApiProperty({ required: false, minimum: 1, maximum: 100000, description: 'Victorias para pasar a Experto' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100000)
+  levelExpertWins?: number;
+
+  @ApiProperty({ required: false, minimum: 1, maximum: 100000, description: 'Victorias para pasar a Profesional' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100000)
+  levelProfessionalWins?: number;
 }
 
-/** Ajustes globales de la plataforma (fila única). Hoy: tiempo límite de las salas por modalidad. */
+const LEVEL_FIELDS = ['levelIntermediateWins', 'levelAdvancedWins', 'levelExpertWins', 'levelProfessionalWins'] as const;
+
+/** Ajustes globales de la plataforma (fila única): tiempo límite de las salas y victorias por nivel. */
 @Injectable()
 export class PlatformSettingsService {
   constructor(
@@ -40,7 +75,15 @@ export class PlatformSettingsService {
 
   async get() {
     const s = await this.prisma.platformSetting.upsert({ where: { id: ID }, update: {}, create: { id: ID } });
-    return { lobbyIndividualMinutes: s.lobbyIndividualMinutes, lobbyTeamMinutes: s.lobbyTeamMinutes, updatedAt: s.updatedAt };
+    return {
+      lobbyIndividualMinutes: s.lobbyIndividualMinutes,
+      lobbyTeamMinutes: s.lobbyTeamMinutes,
+      levelIntermediateWins: s.levelIntermediateWins,
+      levelAdvancedWins: s.levelAdvancedWins,
+      levelExpertWins: s.levelExpertWins,
+      levelProfessionalWins: s.levelProfessionalWins,
+      updatedAt: s.updatedAt,
+    };
   }
 
   async lobbyMinutes(mode: TournamentMode) {
@@ -55,22 +98,46 @@ export class PlatformSettingsService {
 
   async update(user: AuthUser, dto: UpdatePlatformSettingsDto) {
     const before = await this.get();
+    const next = { ...before, ...Object.fromEntries(Object.entries(dto).filter(([, v]) => v !== undefined)) };
+    // Cada nivel exige más victorias que el anterior
+    for (let i = 1; i < LEVEL_FIELDS.length; i++) {
+      if (next[LEVEL_FIELDS[i]] <= next[LEVEL_FIELDS[i - 1]]) {
+        throw new BadRequestException('Cada nivel debe exigir más victorias que el anterior (Intermedio < Avanzado < Experto < Profesional)');
+      }
+    }
     const data = {
-      ...(dto.lobbyIndividualMinutes !== undefined ? { lobbyIndividualMinutes: dto.lobbyIndividualMinutes } : {}),
-      ...(dto.lobbyTeamMinutes !== undefined ? { lobbyTeamMinutes: dto.lobbyTeamMinutes } : {}),
+      lobbyIndividualMinutes: next.lobbyIndividualMinutes,
+      lobbyTeamMinutes: next.lobbyTeamMinutes,
+      levelIntermediateWins: next.levelIntermediateWins,
+      levelAdvancedWins: next.levelAdvancedWins,
+      levelExpertWins: next.levelExpertWins,
+      levelProfessionalWins: next.levelProfessionalWins,
       updatedById: user.id,
     };
     await this.prisma.platformSetting.update({ where: { id: ID }, data });
     const after = await this.get();
+    // Si bajó algún umbral, los jugadores que ya lo cumplen suben de inmediato (nunca se baja un nivel)
+    if (LEVEL_FIELDS.some((f) => after[f] < before[f])) await this.promoteAll();
     await this.audit.log({
       actorId: user.id,
       action: 'PLATFORM_SETTINGS_UPDATED',
       entityType: 'PlatformSetting',
       entityId: ID,
-      before: { lobbyIndividualMinutes: before.lobbyIndividualMinutes, lobbyTeamMinutes: before.lobbyTeamMinutes },
-      after: { lobbyIndividualMinutes: after.lobbyIndividualMinutes, lobbyTeamMinutes: after.lobbyTeamMinutes },
+      before: { ...before, updatedAt: undefined },
+      after: { ...after, updatedAt: undefined },
     });
     return after;
+  }
+
+  /** Victorias necesarias por nivel (tabla pública). */
+  async levelCriteria() {
+    return levelCriteria(await levelWinThresholds(this.prisma));
+  }
+
+  private async promoteAll() {
+    const rows = await this.prisma.playerGameStatistics.findMany({ where: { wins: { gt: 0 } }, select: { playerId: true }, distinct: ['playerId'] });
+    const ids = rows.map((r) => r.playerId);
+    for (let i = 0; i < ids.length; i += 200) await syncPlayerLevels(this.prisma, ids.slice(i, i + 200));
   }
 }
 
@@ -85,6 +152,13 @@ export class PlatformSettingsController {
   async lobbies() {
     const s = await this.service.get();
     return { individualMinutes: s.lobbyIndividualMinutes, teamMinutes: s.lobbyTeamMinutes };
+  }
+
+  /** Victorias oficiales necesarias para cada nivel (público). */
+  @Public()
+  @Get('settings/levels')
+  levels() {
+    return this.service.levelCriteria();
   }
 
   @ApiBearerAuth()

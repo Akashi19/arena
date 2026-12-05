@@ -10,6 +10,7 @@ import { randomBytes } from 'node:crypto';
 import { AppModule } from '../src/app.module.js';
 import { configureApp } from '../src/app.setup.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
+import { syncPlayerLevels } from '../src/players/levels.js';
 
 let app: NestExpressApplication;
 let http: ReturnType<typeof request>;
@@ -52,12 +53,17 @@ async function register(name: string, asOrganizer = false) {
 }
 
 async function addGame(p: Account, body: Record<string, unknown> = {}) {
+  const { competitiveLevel, ...rest } = body;
   const res = await http
     .post('/api/me/games')
     .set(p.auth)
-    .send({ gameId: valorant.id, platform: 'PC', gamerTag: `${p.username.slice(0, 20)}#1`, competitiveLevel: 'BEGINNER', ...body })
+    .send({ gameId: valorant.id, platform: 'PC', gamerTag: `${p.username.slice(0, 20)}#1`, ...rest })
     .expect(201);
-  return res.body as { id: string; verificationType: string; verificationSource: string | null };
+  // El jugador no puede elegir su nivel: las pruebas que necesitan uno lo fijan directamente
+  if (competitiveLevel) {
+    await prisma.playerGameProfile.update({ where: { id: res.body.id }, data: { competitiveLevel: competitiveLevel as 'BEGINNER' } });
+  }
+  return res.body as { id: string; competitiveLevel: string; verificationType: string; verificationSource: string | null };
 }
 
 async function newTournament(org: Account, overrides: Record<string, unknown> = {}) {
@@ -108,49 +114,88 @@ async function play(org: Account, id: string, entrants: Account[], winner?: Acco
 
 const profileOf = (p: Account) => prisma.playerGameProfile.findFirstOrThrow({ where: { playerId: p.playerId, gameId: valorant.id } });
 
-describe('Verificación del nivel', () => {
-  it('PLATFORM_VERIFIED solo cuando las estadísticas oficiales respaldan el nivel declarado', async () => {
-    const p = await register('lvl');
-    const created = await addGame(p, { competitiveLevel: 'ADVANCED' });
-    expect(created.verificationType).toBe('SELF_DECLARED'); // sin partidas no hay respaldo
-
-    // Estadísticas oficiales suficientes para ADVANCED (16 partidas, 56 %)
-    await prisma.playerGameStatistics.upsert({
+describe('Niveles por victorias', () => {
+  const setWins = (p: Account, wins: number) =>
+    prisma.playerGameStatistics.upsert({
       where: { playerId_gameId: { playerId: p.playerId, gameId: valorant.id } },
-      update: { matchesPlayed: 16, wins: 9, losses: 7, winRate: 56.25 },
-      create: { playerId: p.playerId, gameId: valorant.id, matchesPlayed: 16, wins: 9, losses: 7, winRate: 56.25 },
+      update: { matchesPlayed: wins, wins },
+      create: { playerId: p.playerId, gameId: valorant.id, matchesPlayed: wins, wins },
     });
-    const intermediate = await http.patch(`/api/me/games/${created.id}`).set(p.auth).send({ competitiveLevel: 'INTERMEDIATE' }).expect(200);
-    expect(intermediate.body.verificationType).toBe('PLATFORM_VERIFIED');
-    expect(intermediate.body.verificationSource).toContain('16 partidas');
-    expect(intermediate.body.verifiedAt).toBeTruthy();
 
-    // Declarar un nivel superior al respaldado lo devuelve a declarado
-    const expert = await http.patch(`/api/me/games/${created.id}`).set(p.auth).send({ competitiveLevel: 'EXPERT' }).expect(200);
-    expect(expert.body.verificationType).toBe('SELF_DECLARED');
+  it('todos empiezan como Principiante, el jugador no puede elegir su nivel y sube solo con sus victorias', async () => {
+    const p = await register('lvl');
+    const created = await addGame(p);
+    expect(created).toMatchObject({ competitiveLevel: 'BEGINNER', verificationType: 'PLATFORM_VERIFIED', verificationSource: '0 victorias oficiales' });
+    await http.patch(`/api/me/games/${created.id}`).set(p.auth).send({ competitiveLevel: 'EXPERT' }).expect(400);
 
+    const criteria = await http.get('/api/players/level-criteria').expect(200);
+    expect(criteria.body).toEqual([
+      { level: 'BEGINNER', wins: 0 },
+      { level: 'INTERMEDIATE', wins: 10 },
+      { level: 'ADVANCED', wins: 25 },
+      { level: 'EXPERT', wins: 50 },
+      { level: 'PROFESSIONAL', wins: 100 },
+    ]);
+
+    await setWins(p, 9);
+    await syncPlayerLevels(prisma, [p.playerId]);
+    expect(await profileOf(p)).toMatchObject({ competitiveLevel: 'BEGINNER', verificationSource: '9 victorias oficiales' });
+
+    await setWins(p, 27);
+    await syncPlayerLevels(prisma, [p.playerId]);
+    expect(await profileOf(p)).toMatchObject({ competitiveLevel: 'ADVANCED', verificationType: 'PLATFORM_VERIFIED', verificationSource: '27 victorias oficiales' });
     const history = await http.get(`/api/players/${p.username}/game-history`).query({ game: valorant.id }).expect(200);
-    expect(history.body.map((h: { source: string }) => h.source)).toContain('PLATFORM_VERIFIED');
+    expect(history.body.some((h: { source: string; newLevel: string }) => h.source === 'PLATFORM_VERIFIED' && h.newLevel === 'ADVANCED')).toBe(true);
+    const userId = (await prisma.player.findUniqueOrThrow({ where: { id: p.playerId } })).userId!;
+    const note = await prisma.notification.findFirst({ where: { userId, type: 'LEVEL_UP' } });
+    expect(note?.title).toContain('Avanzado');
+
+    // Nunca baja: si las victorias quedan por debajo del umbral, conserva el nivel
+    await setWins(p, 3);
+    await syncPlayerLevels(prisma, [p.playerId]);
+    expect((await profileOf(p)).competitiveLevel).toBe('ADVANCED');
   });
 
-  it('cerrar una partida evalúa el respaldo de todos los participantes', async () => {
+  it('el administrador configura las victorias por nivel; al bajarlas, los jugadores que las cumplen suben', async () => {
+    const p = await register('lvladm');
+    await addGame(p);
+    await setWins(p, 6);
+    await http.patch('/api/admin/settings').set(p.auth).send({ levelIntermediateWins: 5 }).expect(403);
+    await http.patch('/api/admin/settings').set(admin).send({ levelAdvancedWins: 5 }).expect(400); // no puede ser menor que Intermedio
+    try {
+      await http.patch('/api/admin/settings').set(admin).send({ levelIntermediateWins: 3, levelAdvancedWins: 6 }).expect(200);
+      expect((await http.get('/api/settings/levels').expect(200)).body[2]).toEqual({ level: 'ADVANCED', wins: 6 });
+      expect((await profileOf(p)).competitiveLevel).toBe('ADVANCED');
+    } finally {
+      await http.patch('/api/admin/settings').set(admin).send({ levelIntermediateWins: 10, levelAdvancedWins: 25 }).expect(200);
+    }
+    // Volver a subir los umbrales no baja a nadie
+    expect((await profileOf(p)).competitiveLevel).toBe('ADVANCED');
+  });
+
+  it('cerrar una partida actualiza las victorias oficiales y el nivel de todos los participantes', async () => {
     const org = await register('lvlorg', true);
     const players = await Promise.all([0, 1, 2, 3, 4, 5].map(() => register('rr')));
     for (const p of players) await addGame(p);
     const t = await newTournament(org, { format: 'ROUND_ROBIN', maxParticipants: 6 });
     expect(t.status).toBe(201);
-    await play(org, t.body.id, players);
-    // 5 partidas oficiales cada uno: respaldan el nivel BEGINNER declarado
-    for (const p of players) {
-      const prof = await profileOf(p);
-      expect(prof.verificationType).toBe('PLATFORM_VERIFIED');
-      expect(prof.verificationSource).toContain('5 partidas');
+    try {
+      await http.patch('/api/admin/settings').set(admin).send({ levelIntermediateWins: 2, levelAdvancedWins: 4, levelExpertWins: 60, levelProfessionalWins: 120 }).expect(200);
+      await play(org, t.body.id, players);
+      for (const p of players) {
+        const wins = (await prisma.playerGameStatistics.findUniqueOrThrow({ where: { playerId_gameId: { playerId: p.playerId, gameId: valorant.id } } })).wins;
+        const prof = await profileOf(p);
+        expect(prof.verificationSource).toBe(`${wins} ${wins === 1 ? 'victoria oficial' : 'victorias oficiales'}`);
+        expect(prof.competitiveLevel).toBe(wins >= 4 ? 'ADVANCED' : wins >= 2 ? 'INTERMEDIATE' : 'BEGINNER');
+      }
+    } finally {
+      await http.patch('/api/admin/settings').set(admin).send({ levelIntermediateWins: 10, levelAdvancedWins: 25, levelExpertWins: 50, levelProfessionalWins: 100 }).expect(200);
     }
   });
 
-  it('EXTERNAL_VERIFIED lo registra un SUPERADMIN con fuente y justificación; se puede revocar', async () => {
+  it('EXTERNAL_VERIFIED lo registra un SUPERADMIN con fuente y justificación; al revocarlo vuelve al nivel de sus victorias', async () => {
     const p = await register('ext');
-    const profile = await addGame(p, { competitiveLevel: 'EXPERT', gameRankId: ranks[2].id });
+    const profile = await addGame(p, { gameRankId: ranks[2].id });
 
     await http.put(`/api/admin/game-profiles/${profile.id}/verification`).set(p.auth).send({ action: 'EXTERNAL', source: 'x', reason: 'yo mismo' }).expect(403);
     await http.put(`/api/admin/game-profiles/${profile.id}/verification`).set(admin).send({ action: 'EXTERNAL', reason: 'Falta la fuente' }).expect(400);
@@ -163,20 +208,22 @@ describe('Verificación del nivel', () => {
     const ok = await http
       .put(`/api/admin/game-profiles/${profile.id}/verification`)
       .set(admin)
-      .send({ action: 'EXTERNAL', source: 'Captura verificada del cliente oficial', gameRankId: ranks[3].id, reason: 'Revisión manual del perfil' })
+      .send({ action: 'EXTERNAL', source: 'Captura verificada del cliente oficial', competitiveLevel: 'EXPERT', gameRankId: ranks[3].id, reason: 'Revisión manual del perfil' })
       .expect(200);
-    expect(ok.body.verificationType).toBe('EXTERNAL_VERIFIED');
+    expect(ok.body).toMatchObject({ verificationType: 'EXTERNAL_VERIFIED', competitiveLevel: 'EXPERT' });
     expect(ok.body.rank.id).toBe(ranks[3].id);
 
-    // Las estadísticas de la plataforma no pisan una validación externa
+    // Las victorias no pisan una validación externa de nivel mayor
+    await setWins(p, 12);
+    await syncPlayerLevels(prisma, [p.playerId]);
+    expect(await profileOf(p)).toMatchObject({ verificationType: 'EXTERNAL_VERIFIED', competitiveLevel: 'EXPERT' });
     const list = await http.get('/api/admin/game-profiles').set(admin).query({ q: p.username, type: 'EXTERNAL_VERIFIED' }).expect(200);
     expect(list.body.total).toBe(1);
     const audit = await prisma.auditLog.findFirst({ where: { entityId: profile.id, action: 'LEVEL_EXTERNALLY_VERIFIED' } });
     expect(audit?.reason).toBe('Revisión manual del perfil');
 
-    // Si el jugador declara otro nivel, deja de estar validado
-    const changed = await http.patch(`/api/me/games/${profile.id}`).set(p.auth).send({ competitiveLevel: 'PROFESSIONAL' }).expect(200);
-    expect(changed.body.verificationType).toBe('SELF_DECLARED');
+    const revoked = await http.put(`/api/admin/game-profiles/${profile.id}/verification`).set(admin).send({ action: 'REVOKE', reason: 'Ya no aplica' }).expect(200);
+    expect(revoked.body).toMatchObject({ verificationType: 'PLATFORM_VERIFIED', competitiveLevel: 'INTERMEDIATE', verificationSource: '12 victorias oficiales' });
     await http.put(`/api/admin/game-profiles/${profile.id}/verification`).set(admin).send({ action: 'REVOKE', reason: 'Ya no aplica' }).expect(400);
   });
 });

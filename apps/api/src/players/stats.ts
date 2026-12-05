@@ -1,5 +1,5 @@
 import type { Prisma } from '../generated/prisma/client.js';
-import { syncLevelVerification } from './levels.js';
+import { syncPlayerLevels } from './levels.js';
 
 type Db = Prisma.TransactionClient;
 
@@ -158,6 +158,6 @@ export async function refreshPlayerStats(db: Db, playerIds: string[]) {
       }
     }
   }
-  // Con las estadísticas al día, el nivel declarado puede quedar respaldado (o dejar de estarlo)
-  await syncLevelVerification(db, playerIds);
+  // Con las estadísticas al día, el nivel sube si las victorias alcanzan el siguiente umbral
+  await syncPlayerLevels(db, playerIds);
 }

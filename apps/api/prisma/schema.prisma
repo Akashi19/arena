@@ -1847,6 +1847,11 @@ model PlatformSetting {
   // Tiempo límite de las salas desde la hora de inicio, en minutos
   lobbyIndividualMinutes Int      @default(30) @map("lobby_individual_minutes")
   lobbyTeamMinutes       Int      @default(90) @map("lobby_team_minutes")
+  // Victorias oficiales (por videojuego) para subir de nivel; todos empiezan como Principiante
+  levelIntermediateWins  Int      @default(10) @map("level_intermediate_wins")
+  levelAdvancedWins      Int      @default(25) @map("level_advanced_wins")
+  levelExpertWins        Int      @default(50) @map("level_expert_wins")
+  levelProfessionalWins  Int      @default(100) @map("level_professional_wins")
   updatedById            String?  @map("updated_by_id") @db.Uuid
   updatedAt              DateTime @updatedAt @map("updated_at")
 

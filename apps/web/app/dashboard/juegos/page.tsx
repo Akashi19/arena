@@ -74,43 +74,37 @@ export default async function MyGamesPage() {
 
       <section className="grid gap-4 lg:grid-cols-2">
         <div className="card min-w-0 space-y-3 p-5">
-          <h2 className="text-lg font-bold uppercase">¿Cómo se verifica mi nivel?</h2>
+          <h2 className="text-lg font-bold uppercase">¿Cómo subo de nivel?</h2>
           <ul className="space-y-1.5 text-sm">
+            <li>Todos empiezan como <b>Principiante</b> en cada juego; el nivel no se elige.</li>
             <li>
-              <b>{LEVEL_SOURCE_LABEL.SELF_DECLARED}:</b> lo eliges tú y se muestra como declarado.
+              Sube solo cuando tus <b>victorias oficiales</b> en ese juego (torneos y salas finalizados en Arena) alcanzan el siguiente
+              nivel. Nunca baja.
             </li>
             <li>
-              <b>{LEVEL_SOURCE_LABEL.PLATFORM_VERIFIED}:</b> automático cuando tus estadísticas oficiales en ese juego (torneos finalizados)
-              respaldan el nivel declarado.
-            </li>
-            <li>
-              <b>{LEVEL_SOURCE_LABEL.EXTERNAL_VERIFIED}:</b> el equipo de la plataforma lo valida con una fuente externa autorizada.
+              <b>{LEVEL_SOURCE_LABEL.EXTERNAL_VERIFIED}:</b> el equipo de la plataforma puede validarlo con una fuente externa autorizada.
             </li>
           </ul>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[320px] text-xs">
-              <caption className="sr-only">Umbrales para el respaldo de la plataforma</caption>
+              <caption className="sr-only">Victorias oficiales necesarias para cada nivel</caption>
               <thead className="text-muted">
                 <tr>
                   <th className="py-1 text-left">Nivel</th>
-                  <th className="py-1 text-center">Partidas</th>
-                  <th className="py-1 text-center">% victorias</th>
-                  <th className="py-1 text-center">Títulos</th>
+                  <th className="py-1 text-right">Victorias oficiales</th>
                 </tr>
               </thead>
               <tbody>
                 {[...criteria].reverse().map((c) => (
                   <tr key={c.level} className="border-t border-line">
                     <td className="py-1">{LEVEL_LABEL[c.level]}</td>
-                    <td className="py-1 text-center tabular-nums">≥ {c.matches}</td>
-                    <td className="py-1 text-center tabular-nums">{c.winRate ? `≥ ${c.winRate}%` : '—'}</td>
-                    <td className="py-1 text-center tabular-nums">{c.titles ? `≥ ${c.titles}` : '—'}</td>
+                    <td className="py-1 text-right tabular-nums">{c.wins ? `${c.wins} o más` : 'Al empezar'}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          <p className="text-xs text-muted">El rango de cada juego sigue siendo declarado salvo validación externa.</p>
+          <p className="text-xs text-muted">El rango de cada juego (p. ej., Diamante) sigue siendo declarado salvo validación externa.</p>
         </div>
         <div className="card min-w-0 space-y-3 p-5">
           <h2 className="text-lg font-bold uppercase">Historial de nivel</h2>

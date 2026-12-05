@@ -555,7 +555,6 @@ export async function saveGameProfileAction(_: ActionState, fd: FormData): Promi
   const body = {
     platform: str(fd, 'platform'),
     gamerTag: str(fd, 'gamerTag'),
-    competitiveLevel: str(fd, 'competitiveLevel'),
     gameRankId: str(fd, 'gameRankId') ?? (id ? null : undefined),
     playerRole: str(fd, 'playerRole') ?? (id ? '' : undefined),
     experienceYears: num(fd, 'experienceYears'),
@@ -934,10 +933,17 @@ export async function updatePlatformSettingsAction(_: ActionState, fd: FormData)
   try {
     await api('/admin/settings', {
       method: 'PATCH',
-      body: { lobbyIndividualMinutes: num(fd, 'lobbyIndividualMinutes'), lobbyTeamMinutes: num(fd, 'lobbyTeamMinutes') },
+      body: {
+        lobbyIndividualMinutes: num(fd, 'lobbyIndividualMinutes'),
+        lobbyTeamMinutes: num(fd, 'lobbyTeamMinutes'),
+        levelIntermediateWins: num(fd, 'levelIntermediateWins'),
+        levelAdvancedWins: num(fd, 'levelAdvancedWins'),
+        levelExpertWins: num(fd, 'levelExpertWins'),
+        levelProfessionalWins: num(fd, 'levelProfessionalWins'),
+      },
     });
     revalidatePath('/admin/ajustes');
-    return { ok: true, message: 'Ajustes guardados. Aplican a las salas nuevas y a las que cambien su hora de inicio.' };
+    return { ok: true, message: 'Ajustes guardados.' };
   } catch (e) {
     return fail(e);
   }

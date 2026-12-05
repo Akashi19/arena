@@ -65,7 +65,7 @@ async function register(name: string, opts: { organizer?: boolean; country?: str
     await http
       .post('/api/me/games')
       .set(auth)
-      .send({ gameId: game.id, platform: opts.platform ?? 'PC', gamerTag: `${username.slice(0, 20)}#1`, competitiveLevel: 'BEGINNER' })
+      .send({ gameId: game.id, platform: opts.platform ?? 'PC', gamerTag: `${username.slice(0, 20)}#1` })
       .expect(201);
   }
   return { username, playerId: player.id, userId: player.userId!, auth };

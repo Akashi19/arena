@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react';
 import { moveGameProfileAction, removeGameProfileAction, saveGameProfileAction, updatePlayerAction } from '@/app/actions';
-import type { CompetitiveLevel, GameProfile, MyPlayer, Platform } from '@/lib/types';
-import { LEVEL_LABEL, LEVEL_SOURCE_LABEL, PLATFORM_LABEL } from '@/lib/format';
+import type { GameProfile, MyPlayer, Platform } from '@/lib/types';
+import { LEVEL_LABEL, PLATFORM_LABEL } from '@/lib/format';
 import { FormMessage, SubmitButton, usePersistentAction } from '@/components/forms';
 
 export interface GameOption {
@@ -88,16 +88,12 @@ export function GameProfileForm({ games, profile }: { games: GameOption[]; profi
           ))}
         </select>
       </label>
-      <label className="block">
+      <div className="block">
         <span className="label">Nivel competitivo</span>
-        <select name="competitiveLevel" defaultValue={profile?.competitiveLevel ?? 'INTERMEDIATE'} className="input">
-          {(Object.keys(LEVEL_LABEL) as CompetitiveLevel[]).map((l) => (
-            <option key={l} value={l}>
-              {LEVEL_LABEL[l]}
-            </option>
-          ))}
-        </select>
-      </label>
+        <p className="input flex items-center bg-surface-2 text-muted" aria-live="polite">
+          {LEVEL_LABEL[profile?.competitiveLevel ?? 'BEGINNER']} · sube con tus victorias
+        </p>
+      </div>
       {game && game.ranks.length > 0 && (
         <label className="block">
           <span className="label">Rango</span>
@@ -132,8 +128,8 @@ export function GameProfileForm({ games, profile }: { games: GameOption[]; profi
         </label>
       </div>
       <p className="text-xs text-muted sm:col-span-2">
-        {LEVEL_SOURCE_LABEL.SELF_DECLARED}: cada cambio de nivel o rango queda en tu historial. Si cambias un nivel validado
-        externamente, vuelve a ser declarado; la plataforma lo respalda automáticamente cuando tus estadísticas oficiales lo justifican.
+        Todos empiezan como Principiante. Tu nivel no se elige: sube solo con tus victorias oficiales en este juego y nunca baja. Los
+        cambios de nivel y de rango quedan en tu historial.
       </p>
       <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
         <SubmitButton pending={pending}>{profile ? 'Guardar cambios' : 'Agregar videojuego'}</SubmitButton>

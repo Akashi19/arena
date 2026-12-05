@@ -132,10 +132,10 @@ export const RECRUITMENT_LABEL: Record<string, string> = {
   LOOKING_FOR_PLAYERS: 'Busca jugadores',
 };
 
-/** Origen del nivel competitivo: el declarado por el jugador se distingue del verificado. */
+/** Origen del nivel competitivo: el nivel sube con las victorias oficiales; SELF_DECLARED queda solo en el historial antiguo. */
 export const LEVEL_SOURCE_LABEL: Record<string, string> = {
   SELF_DECLARED: 'Declarado por el jugador',
-  PLATFORM_VERIFIED: 'Verificado por la plataforma',
+  PLATFORM_VERIFIED: 'Por victorias en la plataforma',
   EXTERNAL_VERIFIED: 'Verificado externamente',
 };
 

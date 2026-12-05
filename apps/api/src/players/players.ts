@@ -45,7 +45,7 @@ import { paginate, PaginationQuery } from '../common/utils/index.js';
 import { CompetitiveLevel, LevelVerificationType, Platform, RecruitmentStatus } from '../generated/prisma/enums.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { computePlayerStats } from './stats.js';
-import { LEVEL_THRESHOLDS, syncLevelVerification } from './levels.js';
+import { levelCriteria, levelForWins, levelWinThresholds, syncPlayerLevels, winsSource } from './levels.js';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const bool = ({ value }: { value: unknown }) => (value === undefined ? undefined : value === true || value === 'true');
@@ -147,7 +147,7 @@ export class GameProfileDto {
   @IsString()
   @Length(2, 40, { message: 'El gamertag debe tener entre 2 y 40 caracteres' })
   gamerTag: string;
-  @ApiProperty({ enum: CompetitiveLevel }) @IsEnum(CompetitiveLevel) competitiveLevel: CompetitiveLevel;
+  // Sin competitiveLevel: el nivel no lo elige el jugador, sube solo con sus victorias oficiales
   @ApiPropertyOptional() @IsOptional() @IsUUID() gameRankId?: string;
   @ApiPropertyOptional({ description: 'Rol o posición (p. ej. Duelista, Soporte)' })
   @IsOptional()
@@ -490,7 +490,8 @@ export class PlayersService {
       const data = {
         platform: dto.platform,
         gamerTag: dto.gamerTag,
-        competitiveLevel: dto.competitiveLevel,
+        // Todos empiezan como Principiante; si ya tiene victorias en el juego, sube al sincronizar
+        competitiveLevel: 'BEGINNER' as const,
         gameRankId: dto.gameRankId ?? null,
         playerRole: dto.playerRole || null,
         experienceYears: dto.experienceYears ?? null,
@@ -499,8 +500,9 @@ export class PlayersService {
         isFavorite: dto.isFavorite ?? false,
         displayOrder: count,
         isActive: true,
-        verificationType: 'SELF_DECLARED' as const,
-        verifiedAt: null,
+        verificationType: 'PLATFORM_VERIFIED' as const,
+        verificationSource: winsSource(0),
+        verifiedAt: new Date(),
       };
       // Un perfil retirado se reactiva (la clave única es jugador + juego)
       const profile = existing
@@ -510,9 +512,9 @@ export class PlayersService {
         data: {
           playerId: player.id,
           gameId: dto.gameId,
-          newLevel: dto.competitiveLevel,
+          newLevel: 'BEGINNER',
           newRank: profile.rank?.rankName ?? null,
-          source: 'SELF_DECLARED',
+          source: 'PLATFORM_VERIFIED',
         },
       });
       return profile;
@@ -520,9 +522,14 @@ export class PlayersService {
     return this.withVerification(player.id, created.id);
   }
 
-  /** Reevalúa el respaldo de la plataforma tras un cambio declarado y devuelve el perfil actualizado. */
+  /** Victorias oficiales necesarias para cada nivel. */
+  async levelCriteria() {
+    return levelCriteria(await levelWinThresholds(this.prisma));
+  }
+
+  /** Aplica el nivel que respaldan las victorias y devuelve el perfil actualizado. */
   private async withVerification(playerId: string, profileId: string) {
-    await syncLevelVerification(this.prisma, [playerId]);
+    await syncPlayerLevels(this.prisma, [playerId]);
     return this.prisma.playerGameProfile.findUniqueOrThrow({ where: { id: profileId }, select: gameProfileSelect });
   }
 
@@ -547,7 +554,6 @@ export class PlayersService {
     if (!current) throw new NotFoundException('Perfil de videojuego no encontrado');
     await this.validateGameProfile(current.gameId, dto.platform ?? current.platform, dto.gameRankId);
 
-    const levelChanged = dto.competitiveLevel !== undefined && dto.competitiveLevel !== current.competitiveLevel;
     const rankChanged = dto.gameRankId !== undefined && dto.gameRankId !== current.gameRankId;
 
     const updatedProfile = await this.prisma.$transaction(async (tx) => {
@@ -557,19 +563,17 @@ export class PlayersService {
         data: {
           platform: dto.platform,
           gamerTag: dto.gamerTag,
-          competitiveLevel: dto.competitiveLevel,
           gameRankId: dto.gameRankId,
           playerRole: dto.playerRole === '' ? null : dto.playerRole,
           experienceYears: dto.experienceYears,
           isPrimary: dto.isPrimary,
           isFeatured: dto.isFeatured,
           isFavorite: dto.isFavorite,
-          // Un nivel declarado por el jugador deja de estar verificado
-          ...(levelChanged || rankChanged ? { verificationType: 'SELF_DECLARED', verifiedAt: null, verificationSource: null } : {}),
         },
         select: gameProfileSelect,
       });
-      if (levelChanged || rankChanged) {
+      // El rango del juego sigue siendo declarado por el jugador; el nivel no cambia aquí
+      if (rankChanged) {
         await tx.playerGameHistory.create({
           data: {
             playerId: player.id,
@@ -584,7 +588,7 @@ export class PlayersService {
       }
       return updated;
     });
-    return levelChanged || rankChanged ? this.withVerification(player.id, updatedProfile.id) : updatedProfile;
+    return updatedProfile;
   }
 
   /** Retira el juego del perfil; el historial de niveles y las estadísticas se conservan. */
@@ -802,6 +806,9 @@ export class PlayersService {
       competitiveLevel: current.competitiveLevel,
       rank: current.rank?.rankName ?? null,
     };
+    const wins =
+      (await this.prisma.playerGameStatistics.findUnique({ where: { playerId_gameId: { playerId: current.playerId, gameId: current.gameId } } }))?.wins ?? 0;
+    const winsLevel = levelForWins(wins, await levelWinThresholds(this.prisma));
     const updated = await this.prisma.$transaction(async (tx) => {
       const row =
         dto.action === 'EXTERNAL'
@@ -818,7 +825,7 @@ export class PlayersService {
             })
           : await tx.playerGameProfile.update({
               where: { id },
-              data: { verificationType: 'SELF_DECLARED', verificationSource: null, verifiedAt: null },
+              data: { verificationType: 'PLATFORM_VERIFIED', verificationSource: winsSource(wins), verifiedAt: new Date(), competitiveLevel: winsLevel },
               select: gameProfileSelect,
             });
       await tx.playerGameHistory.create({
@@ -829,7 +836,7 @@ export class PlayersService {
           newLevel: row.competitiveLevel,
           previousRank: current.rank?.rankName ?? null,
           newRank: dto.action === 'EXTERNAL' ? newRankName : (current.rank?.rankName ?? null),
-          source: dto.action === 'EXTERNAL' ? 'EXTERNAL_VERIFIED' : 'SELF_DECLARED',
+          source: dto.action === 'EXTERNAL' ? 'EXTERNAL_VERIFIED' : 'PLATFORM_VERIFIED',
         },
       });
       await this.audit.log(
@@ -846,7 +853,6 @@ export class PlayersService {
       );
       return row;
     });
-    if (dto.action === 'REVOKE') await syncLevelVerification(this.prisma, [current.playerId]);
 
     if (current.player.userId) {
       await this.notifications.notify({
@@ -907,7 +913,7 @@ export class PlayersController {
   @Public()
   @Get('players/level-criteria')
   levelCriteria() {
-    return LEVEL_THRESHOLDS;
+    return this.service.levelCriteria();
   }
 
   @Public()
