@@ -3,6 +3,7 @@
 import { updatePlatformSettingsAction } from '@/app/actions';
 import type { PlatformSettings } from '@/lib/types';
 import { FormMessage, SubmitButton, usePersistentAction } from '@/components/forms';
+import { whatsappUrl } from '@/components/whatsapp-button';
 
 const LEVELS = [
   ['levelIntermediateWins', 'Intermedio'],
@@ -39,6 +40,40 @@ export function PlatformSettingsForm({ settings }: { settings: PlatformSettings 
           </label>
         ))}
       </div>
+      <h3 className="pt-2 text-sm font-semibold uppercase tracking-wider text-muted">Botón de WhatsApp en la página principal</h3>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <label className="block">
+          <span className="label">Número con código de país</span>
+          <input
+            type="tel"
+            name="whatsappNumber"
+            inputMode="tel"
+            maxLength={24}
+            defaultValue={settings.whatsappNumber ? `+${settings.whatsappNumber}` : ''}
+            placeholder="+51 987 654 321"
+            className="input"
+          />
+          <span className="mt-1 block text-xs text-muted">Déjalo vacío para ocultar el botón.</span>
+        </label>
+        <label className="block">
+          <span className="label">Mensaje inicial (opcional)</span>
+          <input
+            name="whatsappMessage"
+            maxLength={200}
+            defaultValue={settings.whatsappMessage ?? ''}
+            placeholder="Hola, quiero información sobre Arena"
+            className="input"
+          />
+        </label>
+      </div>
+      {settings.whatsappNumber && (
+        <p className="text-xs text-muted">
+          Enlace actual:{' '}
+          <a href={whatsappUrl(settings.whatsappNumber, settings.whatsappMessage)} target="_blank" rel="noopener noreferrer" className="text-neon underline">
+            probar chat de WhatsApp
+          </a>
+        </p>
+      )}
       <FormMessage state={state} />
       <SubmitButton pending={pending}>Guardar ajustes</SubmitButton>
     </form>

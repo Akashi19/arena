@@ -1852,6 +1852,9 @@ model PlatformSetting {
   levelAdvancedWins      Int      @default(25) @map("level_advanced_wins")
   levelExpertWins        Int      @default(50) @map("level_expert_wins")
   levelProfessionalWins  Int      @default(100) @map("level_professional_wins")
+  // Botón de WhatsApp de la página principal: número en formato internacional (solo dígitos) y mensaje inicial
+  whatsappNumber         String?  @map("whatsapp_number") @db.VarChar(15)
+  whatsappMessage        String?  @map("whatsapp_message") @db.VarChar(200)
   updatedById            String?  @map("updated_by_id") @db.Uuid
   updatedAt              DateTime @updatedAt @map("updated_at")
 

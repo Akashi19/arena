@@ -1,11 +1,12 @@
 import Link from 'next/link';
 import { ArrowRight, BadgeCheck, Gamepad2, Search, ShieldCheck, Star, Trophy } from 'lucide-react';
 import { api } from '@/lib/api';
-import type { OrganizerPublic, TournamentCard as Card } from '@/lib/types';
+import type { ContactSettings, OrganizerPublic, TournamentCard as Card } from '@/lib/types';
 import { TournamentCard } from '@/components/tournament-card';
 import { Avatar, EmptyState, ReputationPill } from '@/components/ui';
 import { VerifiedBadge } from '@/components/verified-badge';
 import { COUNTRIES, flag } from '@/lib/format';
+import { WhatsAppButton } from '@/components/whatsapp-button';
 
 interface HomeData {
   upcoming: Card[];
@@ -17,10 +18,14 @@ interface HomeData {
 }
 
 export default async function HomePage() {
-  const data = await api<HomeData>('/home', { auth: false });
+  const [data, contact] = await Promise.all([
+    api<HomeData>('/home', { auth: false }),
+    api<ContactSettings>('/settings/contact', { auth: false }).catch(() => null),
+  ]);
 
   return (
     <div className="space-y-16">
+      <WhatsAppButton number={contact?.whatsappNumber ?? null} message={contact?.whatsappMessage} />
       {/* Banner principal */}
       <section className="relative overflow-hidden rounded-3xl border border-line bg-surface px-6 py-14 sm:px-10 md:py-20">
         <div aria-hidden className="pointer-events-none absolute -right-24 -top-24 size-96 rounded-full bg-neon/20 blur-3xl" />

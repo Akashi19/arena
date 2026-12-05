@@ -7,7 +7,7 @@ import { PlatformSettingsForm } from './settings-form';
 
 export const metadata: Metadata = { title: 'Ajustes' };
 
-/** Ajustes globales de la plataforma: tiempo límite de las salas y victorias para subir de nivel. */
+/** Ajustes globales de la plataforma: tiempo límite de las salas, victorias por nivel y WhatsApp de contacto. */
 export default async function AdminSettingsPage() {
   const settings = await api<PlatformSettings>('/admin/settings');
   return (

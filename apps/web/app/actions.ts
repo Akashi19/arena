@@ -940,6 +940,9 @@ export async function updatePlatformSettingsAction(_: ActionState, fd: FormData)
         levelAdvancedWins: num(fd, 'levelAdvancedWins'),
         levelExpertWins: num(fd, 'levelExpertWins'),
         levelProfessionalWins: num(fd, 'levelProfessionalWins'),
+        // Vacío quita el botón de WhatsApp
+        whatsappNumber: String(fd.get('whatsappNumber') ?? ''),
+        whatsappMessage: String(fd.get('whatsappMessage') ?? ''),
       },
     });
     revalidatePath('/admin/ajustes');

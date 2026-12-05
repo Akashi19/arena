@@ -255,4 +255,25 @@ describe('Salas (lobbies)', () => {
     await service.closeExpiredLobbies();
     expect((await state(played)).status).toBe('FINISHED');
   });
+
+  it('el administrador configura el WhatsApp de contacto de la página principal', async () => {
+    const login = await http.post('/api/auth/login').send({ identifier: 'superadmin', password: 'Arena2026demo' }).expect(200);
+    const admin = { authorization: `Bearer ${login.body.accessToken}` };
+    const org = await register('waorg');
+    await http.patch('/api/admin/settings').set(org.auth).send({ whatsappNumber: '51987654321' }).expect(403);
+    await http.patch('/api/admin/settings').set(admin).send({ whatsappNumber: '12345' }).expect(400);
+    await http.patch('/api/admin/settings').set(admin).send({ whatsappNumber: '+0 987' }).expect(400);
+    await http.patch('/api/admin/settings').set(admin).send({ whatsappMessage: 'x'.repeat(201) }).expect(400);
+    try {
+      const saved = await http.patch('/api/admin/settings').set(admin).send({ whatsappNumber: '+51 987-654-321', whatsappMessage: '  Hola, quiero información  ' }).expect(200);
+      expect(saved.body).toMatchObject({ whatsappNumber: '51987654321', whatsappMessage: 'Hola, quiero información' });
+      expect((await http.get('/api/settings/contact').expect(200)).body).toEqual({ whatsappNumber: '51987654321', whatsappMessage: 'Hola, quiero información' });
+      // Otros ajustes no borran el número
+      await http.patch('/api/admin/settings').set(admin).send({ lobbyIndividualMinutes: 30 }).expect(200);
+      expect((await http.get('/api/settings/contact').expect(200)).body.whatsappNumber).toBe('51987654321');
+    } finally {
+      await http.patch('/api/admin/settings').set(admin).send({ whatsappNumber: '', whatsappMessage: '' }).expect(200);
+    }
+    expect((await http.get('/api/settings/contact').expect(200)).body).toEqual({ whatsappNumber: null, whatsappMessage: null });
+  });
 });

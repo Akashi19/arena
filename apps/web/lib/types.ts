@@ -1156,7 +1156,15 @@ export interface PlatformSettings {
   levelAdvancedWins: number;
   levelExpertWins: number;
   levelProfessionalWins: number;
+  /** WhatsApp de contacto de la página principal (solo dígitos, con código de país) */
+  whatsappNumber: string | null;
+  whatsappMessage: string | null;
   updatedAt: string;
+}
+
+export interface ContactSettings {
+  whatsappNumber: string | null;
+  whatsappMessage: string | null;
 }
 
 export interface LobbyChat {

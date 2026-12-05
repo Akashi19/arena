@@ -1,7 +1,7 @@
 import { BadRequestException, Body, Controller, Get, Global, Injectable, Module, Patch } from '@nestjs/common';
 import { ApiBearerAuth, ApiProperty, ApiTags } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
-import { IsInt, IsOptional, Max, Min } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import { IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { AuthUser, CurrentUser, Public, Roles } from '../common/decorators/auth.decorators.js';
@@ -61,6 +61,23 @@ export class UpdatePlatformSettingsDto {
   @Min(1)
   @Max(100000)
   levelProfessionalWins?: number;
+
+  @ApiProperty({ required: false, nullable: true, description: 'WhatsApp de contacto en formato internacional, p. ej. 51987654321 (vacío = sin botón)' })
+  @IsOptional()
+  // Se aceptan espacios, guiones, paréntesis y "+"; se guarda solo con dígitos. Vacío quita el botón.
+  @Transform(({ value }) => (typeof value === 'string' ? value.replace(/[\s\-().+]/g, '') || null : value))
+  @ValidateIf((_, v) => v !== null)
+  @IsString()
+  @Matches(/^[1-9]\d{7,14}$/, { message: 'El número de WhatsApp debe incluir el código de país y tener entre 8 y 15 dígitos' })
+  whatsappNumber?: string | null;
+
+  @ApiProperty({ required: false, nullable: true, maxLength: 200, description: 'Mensaje inicial del chat de WhatsApp' })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() || null : value))
+  @ValidateIf((_, v) => v !== null)
+  @IsString()
+  @MaxLength(200, { message: 'El mensaje de WhatsApp admite hasta 200 caracteres' })
+  whatsappMessage?: string | null;
 }
 
 const LEVEL_FIELDS = ['levelIntermediateWins', 'levelAdvancedWins', 'levelExpertWins', 'levelProfessionalWins'] as const;
@@ -82,6 +99,8 @@ export class PlatformSettingsService {
       levelAdvancedWins: s.levelAdvancedWins,
       levelExpertWins: s.levelExpertWins,
       levelProfessionalWins: s.levelProfessionalWins,
+      whatsappNumber: s.whatsappNumber,
+      whatsappMessage: s.whatsappMessage,
       updatedAt: s.updatedAt,
     };
   }
@@ -112,6 +131,8 @@ export class PlatformSettingsService {
       levelAdvancedWins: next.levelAdvancedWins,
       levelExpertWins: next.levelExpertWins,
       levelProfessionalWins: next.levelProfessionalWins,
+      whatsappNumber: next.whatsappNumber,
+      whatsappMessage: next.whatsappMessage,
       updatedById: user.id,
     };
     await this.prisma.platformSetting.update({ where: { id: ID }, data });
@@ -152,6 +173,14 @@ export class PlatformSettingsController {
   async lobbies() {
     const s = await this.service.get();
     return { individualMinutes: s.lobbyIndividualMinutes, teamMinutes: s.lobbyTeamMinutes };
+  }
+
+  /** Contacto por WhatsApp de la página principal (público; sin número no se muestra el botón). */
+  @Public()
+  @Get('settings/contact')
+  async contact() {
+    const s = await this.service.get();
+    return { whatsappNumber: s.whatsappNumber, whatsappMessage: s.whatsappMessage };
   }
 
   /** Victorias oficiales necesarias para cada nivel (público). */
