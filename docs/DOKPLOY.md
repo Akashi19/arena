@@ -5,11 +5,16 @@ Arena se despliega en Dokploy como un servicio **Docker Compose** con
 datos base, la API, la web y copias diarias de la base. Traefik de Dokploy hace de proxy; los dominios se asignan desde su
 panel.
 
+Los servicios llevan el prefijo `arena-` a propósito: `arena-web`, `arena-api`, `arena-storage` y `arena-db` se conectan a
+`dokploy-network`, la red que comparten **todos** los proyectos de Dokploy. Si dos proyectos tienen un servicio con el mismo
+nombre (por ejemplo `web` o `db`), el DNS de Docker devuelve cualquiera de los dos y Traefik (o la API) puede llegar al
+contenedor de otro proyecto: dos dominios terminan mostrando la misma aplicación. No uses nombres genéricos aquí.
+
 ```
-Traefik (Dokploy) ──► web     :3000   dominio de la web
-                  ├─► api     :4100   dominio de la API (REST, Swagger, webhooks, socket.io)
-                  └─► storage :8333   dominio de archivos (logos, portadas; solo el bucket público es legible)
-migrate (una vez por despliegue) ──► db (Postgres 17)     backup (pg_dump diario)
+Traefik (Dokploy) ──► arena-web     :3000   dominio de la web
+                  ├─► arena-api     :4100   dominio de la API (REST, Swagger, webhooks, socket.io)
+                  └─► arena-storage :8333   dominio de archivos (logos, portadas; solo el bucket público es legible)
+migrate (una vez por despliegue) ──► arena-db (Postgres 17)     backup (pg_dump diario)
 ```
 
 ## 1. Código en GitHub
@@ -33,9 +38,9 @@ En Dokploy: **Settings → Git → GitHub → Create GitHub App** y concédele a
 
    | Servicio | Puerto | Uso |
    |---|---|---|
-   | `web` | 3000 | sitio |
-   | `api` | 4100 | API y webhooks |
-   | `storage` | 8333 | archivos públicos |
+   | `arena-web` | 3000 | sitio |
+   | `arena-api` | 4100 | API y webhooks |
+   | `arena-storage` | 8333 | archivos públicos |
 
 4. Pestaña **Environment**: genera las variables con esas tres URL y pégalas tal cual:
 
@@ -47,7 +52,7 @@ En Dokploy: **Settings → Git → GitHub → Create GitHub App** y concédele a
    SUPERADMIN). `infra/dokploy.env` está en `.gitignore`: guárdalo en un gestor de contraseñas. Con URL `https://`
    pone `COOKIE_SECURE=true`; con `http://` (traefik.me) lo deja en `false`, porque si no el navegador descarta la sesión.
 5. **Deploy**. La primera vez tarda varios minutos (construye las dos imágenes). En **Logs** debe verse en `migrate`
-   «SUPERADMIN creado: admin» y en `api` «API escuchando».
+   «SUPERADMIN creado: admin» y en `arena-api` «API escuchando».
 6. Entra a la web con `admin` y la contraseña `SUPERADMIN_PASSWORD`, cámbiala en **Perfil → Seguridad** y borra
    `SUPERADMIN_PASSWORD` de las variables.
 7. Opcional: **Auto Deploy** (pestaña General) para desplegar con cada push a `main`.
